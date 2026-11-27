@@ -30,27 +30,30 @@
 package be.uclouvain.ngs.highlander.UI.details;
 
 import java.awt.BorderLayout;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.swing.JLabel;
 import javax.swing.JProgressBar;
 
 import be.uclouvain.ngs.highlander.Highlander;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.charts.SpiderChart;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.Field.Tag;
+import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 /**
  * Spider chart displaying ranked scores like impact predictions or conservation
@@ -63,16 +66,16 @@ public class DetailsBoxSpiderChart extends DetailsBox {
 	protected DetailsPanel mainPanel;
 	protected boolean detailsLoaded = false;
 
-	protected List<Integer> variantIds;
+	protected List<VariantIds> variantIdsList;
 	
 	private Tag rankScoreType;
 
-	public DetailsBoxSpiderChart(int variantId, DetailsPanel mainPanel, Tag rankScoreType){
-		this(Arrays.asList(variantId), mainPanel, rankScoreType);
+	public DetailsBoxSpiderChart(VariantIds variantIds, DetailsPanel mainPanel, Tag rankScoreType){
+		this(Arrays.asList(variantIds), mainPanel, rankScoreType);
 	}
 
-	public DetailsBoxSpiderChart(List<Integer> variantIds, DetailsPanel mainPanel, Tag rankScoreType){
-		this.variantIds = variantIds;
+	public DetailsBoxSpiderChart(List<VariantIds> variantIds, DetailsPanel mainPanel, Tag rankScoreType){
+		this.variantIdsList = variantIds;
 		this.mainPanel = mainPanel;
 		this.rankScoreType = rankScoreType;
 		boolean visible = mainPanel.isBoxVisible(getTitle());						
@@ -98,7 +101,7 @@ public class DetailsBoxSpiderChart extends DetailsBox {
 
 	@Override
 	public Palette getColor() {
-		return Field.snpeff_effect.getCategory().getColor();
+		return Field.consequence.getCategory().getColor();
 	}
 
 	@Override
@@ -113,12 +116,12 @@ public class DetailsBoxSpiderChart extends DetailsBox {
 			JProgressBar bar = new JProgressBar();
 			detailsPanel.add(bar, BorderLayout.NORTH);
 
-			Analysis analysis = Highlander.getCurrentAnalysis();
+			AnalysisFull analysis = Highlander.getCurrentAnalysis();
 			Map<String, Field> categories = new LinkedHashMap<>();
 			for (Field field : Field.getAvailableFields(analysis, false)) {
 				if (field.hasTag(rankScoreType)) {
-					String software = field.getAnnotationHeaders()[1].split("_")[0];
-					switch (field.getAnnotationHeaders()[1]) {
+					String software = field.getAnnotationHeaderColumn().split("_")[0];
+					switch (field.getAnnotationHeaderColumn()) {
 					case "phyloP17way_primate_rankscore":
 						software = "PhyloP_primate";
 						break;
@@ -145,25 +148,16 @@ public class DetailsBoxSpiderChart extends DetailsBox {
 			}
 
 			if (!categories.isEmpty()) {
-				StringBuilder query = new StringBuilder();
-				query.append("SELECT ");
-				query.append(Field.variant_sample_id.getQuerySelectName(analysis, false) + ", ");
-				query.append(Field.chr.getQuerySelectName(analysis, false) + ", ");
-				query.append(Field.pos.getQuerySelectName(analysis, false) + ", ");
-				query.append(Field.reference.getQuerySelectName(analysis, false) + ", ");
-				query.append(Field.alternative.getQuerySelectName(analysis, false));
-				for (Field field : categories.values()) {
-					query.append(", "+field.getQuerySelectName(analysis, false));
-				}
-				query.append(" FROM " +	analysis.getFromSampleAnnotations());
-				query.append(analysis.getJoinStaticAnnotations());
-				query.append("WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(variantIds, Integer.class) + ")");
+				List<Field> fields = new ArrayList<Field>(categories.values());
+				fields.addAll(Arrays.asList(Field.variant_gene_id, Field.chr, Field.pos, Field.reference, Field.alternative));
 				Map<String,Map<String, Double>> dataPoints = new LinkedHashMap<String, Map<String,Double>>();
-				Map<Integer,String> idToLoc = new HashMap<>();
-				try (Results res = DB.select(Schema.HIGHLANDER, query.toString())) {
+				Map<Long,String> idToLoc = new HashMap<>();
+				try (Results res = DB.select(Schema.HIGHLANDER, 
+						Table.selectFrom(fields, Stream.of(Field.variant_gene_id).toList(), analysis) 
+						+ "WHERE "+Field.variant_gene_id.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(variantIdsList.stream().map(VariantIds::variant_gene_id).collect(Collectors.toList()), Long.class) + ")" )) {
 					while (res.next()){
 						String variant = res.getString(Field.chr.getName()) + ":" + res.getInt(Field.pos.getName()) + "-" + res.getString(Field.reference.getName()) + ">" + res.getString(Field.alternative.getName());
-						idToLoc.put(res.getInt(Field.variant_sample_id.getName()), variant);
+						idToLoc.put(res.getLong(Field.variant_gene_id.getName()), variant);
 						Map<String,Double> points = new LinkedHashMap<String,Double>();
 						for (String category : categories.keySet()) {
 							if (res.getObject(categories.get(category).getName()) != null) {
@@ -175,7 +169,7 @@ public class DetailsBoxSpiderChart extends DetailsBox {
 				}
 				if (!dataPoints.isEmpty()){		
 					Map<String,Map<String, Double>> sortedDataPoints = new LinkedHashMap<String, Map<String,Double>>();
-					for (int id : variantIds) {
+					for (long id : variantIdsList.stream().map(VariantIds::variant_gene_id).collect(Collectors.toList())) {
 						sortedDataPoints.put(idToLoc.get(id), dataPoints.get(idToLoc.get(id)));
 					}
 					SpiderChart chart = new SpiderChart("", new ArrayList<String>(categories.keySet()), 0.0, 1.0, 5, sortedDataPoints);

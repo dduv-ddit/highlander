@@ -70,7 +70,7 @@ import be.uclouvain.ngs.highlander.UI.toolbar.FilteringPanel;
 import be.uclouvain.ngs.highlander.administration.users.User.UserData;
 import be.uclouvain.ngs.highlander.database.Category;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter;
 import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter.ComparisonOperator;
 import be.uclouvain.ngs.highlander.datatype.filter.Filter;
@@ -82,7 +82,7 @@ import ca.odell.glazedlists.swing.AutoCompleteSupport;
 public class CreateCustomFilter extends JDialog {
 
 	private CustomFilter criterion = null;
-	private Analysis analysis;
+	private AnalysisFull analysis;
 	private FilteringPanel filteringPanel;
 	private final VariantsTable variantsTable;
 
@@ -111,7 +111,7 @@ public class CreateCustomFilter extends JDialog {
 
 	AutoCompleteSupport<Field> support;
 
-	public CreateCustomFilter(Analysis analysis, FilteringPanel filteringPanel, CustomFilter filter) {
+	public CreateCustomFilter(AnalysisFull analysis, FilteringPanel filteringPanel, CustomFilter filter) {
 		this.analysis = analysis;
 		this.filteringPanel = filteringPanel;
 		this.variantsTable = filteringPanel.getVariantsTable();
@@ -121,7 +121,7 @@ public class CreateCustomFilter extends JDialog {
 		pack();		
 	}
 
-	public CreateCustomFilter(Analysis analysis, FilteringPanel filteringPanel) {
+	public CreateCustomFilter(AnalysisFull analysis, FilteringPanel filteringPanel) {
 		this(analysis, filteringPanel, null);
 	}
 

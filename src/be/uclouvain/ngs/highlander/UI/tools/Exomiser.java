@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -78,8 +79,10 @@ import be.uclouvain.ngs.highlander.Tools.HttpUtility.Callback;
 import be.uclouvain.ngs.highlander.UI.dialog.AskListOfHPOTermDialog;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
 import be.uclouvain.ngs.highlander.UI.misc.WrapLayout;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.HPOTerm;
 import be.uclouvain.ngs.highlander.datatype.Report;
@@ -434,22 +437,18 @@ public enum Mode {SAMPLE,FAMILY}
 		if (mode == Mode.FAMILY) {
 			String sample = samples.iterator().next();
 			try {
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT family "
-						+ "FROM projects JOIN projects_analyses USING (project_id) "
-						+ "WHERE sample = '"+sample+"' AND analysis = '"+analysis+"'")) {
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+						Table.selectFrom(Stream.of(Field.family), Stream.of(Field.sample, Field.analysis), null) + "WHERE "+Field.sample+" = '"+sample+"' AND "+Field.analysis+" = '"+analysis+"'")) {
 					if (res.next()){
-						family = res.getString(1);
+						family = res.getString(Field.family.getName());
 					}
 				}
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER,
-						"SELECT `sample` "
-						+ "FROM `projects` "
-						+ "JOIN `projects_analyses` USING (`project_id`) "
-						+ "WHERE `family` = '"+family+"' AND analysis = '"+analysis+"'"
-						)){
+						Table.selectFrom(Stream.of(Field.sample), Stream.of(Field.family, Field.analysis), null)
+						+ "WHERE "+Field.family+" = '"+family+"' AND "+Field.analysis+" = '"+analysis+"'")) {
 					while (res.next()){
 						FamilyMember member = new FamilyMember();
-						member.sample = res.getString("sample");
+						member.sample = res.getString(Field.sample.getName());
 						if (member.sample.equalsIgnoreCase(sample)) member.proband = true;
 						familyMembers.add(member);
 					}
@@ -1102,9 +1101,8 @@ public enum Mode {SAMPLE,FAMILY}
 	private String getProject(String sample) {
 		String project = "unknown_run";
 		try {
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT run_label "
-					+ "FROM projects JOIN projects_analyses USING (project_id) "
-					+ "WHERE sample = '"+sample+"' AND analysis = '"+analysis+"'")) {
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+					Table.selectFrom(Stream.of(Field.run_label), Stream.of(Field.sample, Field.analysis), null) + "WHERE "+Field.sample+" = '"+sample+"' AND "+Field.analysis+" = '"+analysis+"'")) {
 				if (res.next()){
 					project = res.getString(1);
 				}

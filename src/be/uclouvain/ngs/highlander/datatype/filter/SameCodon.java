@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Tools;
@@ -45,10 +46,13 @@ import be.uclouvain.ngs.highlander.UI.dialog.CreateMagicFilter;
 import be.uclouvain.ngs.highlander.UI.toolbar.FilteringPanel;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
 
 public class SameCodon extends MagicFilter {
 
@@ -191,14 +195,6 @@ public class SameCodon extends MagicFilter {
 
 	@Override
 	public boolean checkFieldCompatibility(Analysis analysis){
-		if (!Field.variant_sample_id.hasAnalysis(analysis)) return false;
-		if (!Field.chr.hasAnalysis(analysis)) return false;
-		if (!Field.pos.hasAnalysis(analysis)) return false;
-		if (!Field.length.hasAnalysis(analysis)) return false;
-		if (!Field.reference.hasAnalysis(analysis)) return false;
-		if (!Field.alternative.hasAnalysis(analysis)) return false;
-		if (!Field.gene_symbol.hasAnalysis(analysis)) return false;
-		if (!Field.sample.hasAnalysis(analysis)) return false;
 		if (!Field.protein_pos.hasAnalysis(analysis)) return false;
 		if (!Field.variant_type.hasAnalysis(analysis)) return false;
 		if (preFiltering != null && !preFiltering.checkFieldCompatibility(analysis)) return false;
@@ -230,56 +226,41 @@ public class SameCodon extends MagicFilter {
 	}
 
 	@Override
-	public Map<Integer,String> getResultIds(Set<String> autoSamples) throws Exception {
+	public Set<VariantIds> getResultIds(Set<String> autoSamples) throws Exception {
 		nVariants = -1;
 		if (samples.isEmpty()) {
 			nVariants = 0;
-			return new HashMap<Integer, String>();
+			return new HashSet<VariantIds>();
 		}
 
 		Highlander.waitingPanel.start(true);
-		Analysis analysis = Highlander.getCurrentAnalysis();
+		AnalysisFull analysis = Highlander.getCurrentAnalysis();
 
 		Highlander.waitingPanel.setProgressString("Magic filter '" + getFilterType().getName() +"' [1/4]", true);
-		Set<Integer> idsPreFilter = new HashSet<Integer>();
+		Set<VariantIds> idsPreFilter = preFiltering.getResultIds(getAllSamples());
 		if (preFiltering != null){
-			idsPreFilter = preFiltering.getResultIds(getAllSamples()).keySet();
 			if (idsPreFilter.isEmpty()){
 				Highlander.waitingPanel.setProgressDone();
 				Highlander.waitingPanel.stop();
 				nVariants = 0;
-				return new HashMap<Integer, String>();
+				return new HashSet<VariantIds>();
 			}
 		}
 
 		Highlander.waitingPanel.setProgressString("Magic filter '" + getFilterType().getName() +"' [2/4]", true);
-		Map<String, Map<String, Map<String, Map<Integer,Integer>>>> map = new HashMap<>();
-		Map<String, Map<String, Map<String, Map<Integer,Integer>>>> proteinPos = new HashMap<>();
-		Map<Integer, String> idVariants = new HashMap<Integer, String>();
+		Map<Integer, Map<Integer, Map<String, Map<Integer,VariantIds>>>> map = new HashMap<>();
+		Map<Integer, Map<Integer, Map<String, Map<Integer,String>>>> proteinPos = new HashMap<>();
 
 		StringBuilder query = new StringBuilder();
 		query.append(
-				"SELECT "
-						+ Field.variant_sample_id.getQuerySelectName(analysis, false)
-						+ ", " + Field.chr.getQuerySelectName(analysis, false)
-						+ ", " + Field.pos.getQuerySelectName(analysis, false)
-						+ ", " + Field.length.getQuerySelectName(analysis, false)
-						+ ", " + Field.reference.getQuerySelectName(analysis, false)
-						+ ", " + Field.alternative.getQuerySelectName(analysis, false)
-						+ ", " + Field.gene_symbol.getQuerySelectName(analysis, false)
-						+ ", " + Field.sample.getQuerySelectName(analysis, false)
-						+ ", " + Field.protein_pos.getQuerySelectName(analysis, false)
-						+ " FROM " + analysis.getFromSampleAnnotations()
-						+ analysis.getJoinStaticAnnotations()
-						+ analysis.getJoinProjects()
-						+ analysis.getJoinGeneAnnotations()
-						+ "WHERE "
-						+ Field.sample.getQueryWhereName(analysis, false) + " IN ("+HighlanderDatabase.makeSqlList(samples, String.class)+") "
+				Table.selectFrom(Stream.of(Field.variant_gene_project_id, Field.variant_gene_id, Field.variant_project_id, Field.variant_id, Field.gene_id, Field.project_id, Field.chr, Field.pos, Field.protein_pos), Stream.of(Field.variant_type, Field.sample), analysis)
+						+ "WHERE " + Field.sample.getQueryWhereName(analysis, false) + " IN ("+HighlanderDatabase.makeSqlList(samples, String.class)+") "
 						+ "AND " + Field.protein_pos.getQueryWhereName(analysis, false) + " > 0 "
 						+ "AND " + Field.variant_type.getQueryWhereName(analysis, false) + " = '"+VariantType.SNV+"'"
 						);
-		if (!idsPreFilter.isEmpty()) 
-				query.append(" AND "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" IN ("+HighlanderDatabase.makeSqlList(idsPreFilter, Integer.class)+")");
+		if (preFiltering != null){
+			query.append(" AND "+ HighlanderDatabase.makeVariantIdsWhereClause(analysis, false, idsPreFilter));
+		}
 
 		Tools.print("Submitting query to the database ("+getFilterType().getName()+" filter): ");
 		System.out.println(query.toString());
@@ -290,56 +271,61 @@ public class SameCodon extends MagicFilter {
 			if (count != -1) Highlander.waitingPanel.setProgressMaximum(count);
 			while (res.next()){
 				Highlander.waitingPanel.setProgressValue(progress++);
-				int id = res.getInt(Field.variant_sample_id.getName());
-				String uniqueVariant = res.getString(Field.chr.getName()) + "-" + res.getInt(Field.pos.getName()) + "-" + res.getInt(Field.length.getName()) + "-" + res.getString(Field.reference.getName()) + "-" + res.getString(Field.alternative.getName());
-				String sample = res.getString(Field.sample.getName()).toUpperCase();
-				String gene = res.getString(Field.gene_symbol.getName());
+				int project_id = res.getInt(Field.project_id.getName());
+				int gene_id = res.getInt(Field.gene_id.getName());
 				String chr = res.getString(Field.chr.getName());
 				int pos = res.getInt(Field.pos.getName());
-				int protPos = res.getInt(Field.protein_pos.getName());
-				idVariants.put(id, uniqueVariant);
+				String protPos = res.getString(Field.protein_pos.getName());
+				VariantIds variantIds = new VariantIds(
+						res.getLong(Field.variant_gene_project_id.getName(), -1),
+						res.getLong(Field.variant_gene_id.getName()),
+						res.getLong(Field.variant_project_id.getName()),
+						res.getLong(Field.variant_id.getName()),
+						res.getInt(Field.gene_id.getName()),
+						res.getInt(Field.project_id.getName())
+				);
+				if (!map.containsKey(project_id)){
+					map.put(project_id, new HashMap<Integer,Map<String, Map<Integer,VariantIds>>>());
+				}
+				if (!map.get(project_id).containsKey(gene_id)){
+					map.get(project_id).put(gene_id, new HashMap<String, Map<Integer,VariantIds>>());
+				}
+				if (!map.get(project_id).get(gene_id).containsKey(chr)){
+					map.get(project_id).get(gene_id).put(chr, new HashMap<Integer,VariantIds>());
+				}
+				map.get(project_id).get(gene_id).get(chr).put(pos, variantIds);
 
-				if (!map.containsKey(sample)){
-					map.put(sample, new HashMap<String,Map<String, Map<Integer,Integer>>>());
+				if (!proteinPos.containsKey(project_id)){
+					proteinPos.put(project_id, new HashMap<Integer,Map<String, Map<Integer,String>>>());
 				}
-				if (!map.get(sample).containsKey(gene)){
-					map.get(sample).put(gene, new HashMap<String, Map<Integer,Integer>>());
-				}
-				if (!map.get(sample).get(gene).containsKey(chr)){
-					map.get(sample).get(gene).put(chr, new HashMap<Integer,Integer>());
-				}
-				map.get(sample).get(gene).get(chr).put(pos, id);
-				
-				if (!proteinPos.containsKey(sample)){
-					proteinPos.put(sample, new HashMap<String,Map<String, Map<Integer,Integer>>>());
-				}
-				if (!proteinPos.get(sample).containsKey(gene)){
-					proteinPos.get(sample).put(gene, new HashMap<String, Map<Integer,Integer>>());
+				if (!proteinPos.get(project_id).containsKey(gene_id)){
+					proteinPos.get(project_id).put(gene_id, new HashMap<String, Map<Integer,String>>());
 				}				
-				if (!proteinPos.get(sample).get(gene).containsKey(chr)){
-					proteinPos.get(sample).get(gene).put(chr, new HashMap<Integer,Integer>());
+				if (!proteinPos.get(project_id).get(gene_id).containsKey(chr)){
+					proteinPos.get(project_id).get(gene_id).put(chr, new HashMap<Integer,String>());
 				}
-				proteinPos.get(sample).get(gene).get(chr).put(pos, protPos);				
+				proteinPos.get(project_id).get(gene_id).get(chr).put(pos, protPos);				
 			}
 		}
+		Tools.print("Query results retreived");
 
 		Highlander.waitingPanel.setProgressString("Magic filter '" + getFilterType().getName() +"' [4/4]", false);
 		Highlander.waitingPanel.setProgressMaximum(map.size()*24);
 		progress = 0;
-		Map<Integer,String> ids = new HashMap<Integer, String>();
-		for (String sample : map.keySet()){
-			for (String gene : map.get(sample).keySet()){
-				for (String chr : map.get(sample).get(gene).keySet()){
-					Map<Integer,Integer> chrMap = map.get(sample).get(gene).get(chr);
+		Set<VariantIds> ids = new HashSet<>();
+		for (Integer project_id : map.keySet()){
+			for (Integer gene_id : map.get(project_id).keySet()){
+				for (String chr : map.get(project_id).get(gene_id).keySet()){
+					Map<Integer,VariantIds> chrMap = map.get(project_id).get(gene_id).get(chr);
 					Highlander.waitingPanel.setProgressValue(progress++);
 					for (int pos : chrMap.keySet()){
-						if (chrMap.containsKey(pos+1) && (proteinPos.get(sample).get(gene).get(chr).get(pos) == proteinPos.get(sample).get(gene).get(chr).get(pos+1))){
-							ids.put(chrMap.get(pos), idVariants.get(chrMap.get(pos)));
-							ids.put(chrMap.get(pos+1), idVariants.get(chrMap.get(pos+1)));						
+						if (chrMap.containsKey(pos+1) && (proteinPos.get(project_id).get(gene_id).get(chr).get(pos).equals(proteinPos.get(project_id).get(gene_id).get(chr).get(pos+1)))){
+							ids.add(chrMap.get(pos));
+							ids.add(chrMap.get(pos+1));						
 						}
-						if (chrMap.containsKey(pos+2) && (proteinPos.get(sample).get(gene).get(chr).get(pos) == proteinPos.get(sample).get(gene).get(chr).get(pos+2))){
-							ids.put(chrMap.get(pos), idVariants.get(chrMap.get(pos)));
-							ids.put(chrMap.get(pos+2), idVariants.get(chrMap.get(pos+2)));
+						if (chrMap.containsKey(pos+2) && (proteinPos.get(project_id).get(gene_id).get(chr).get(pos).equals(proteinPos.get(project_id).get(gene_id).get(chr).get(pos+2)))){
+							ids.add(chrMap.get(pos));
+							ids.add(chrMap.get(pos+2));
 						}
 					}
 				}

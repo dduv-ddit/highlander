@@ -30,8 +30,11 @@ import java.util.TreeMap;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Parameters;
-import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 /**
@@ -45,7 +48,7 @@ public class AnalysisCleaner {
 		try {
 			Highlander.initialize(new Parameters(false),5);
 			Set<Integer> ids = new HashSet<>();
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT project_id FROM projects", true)){
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT " + Field.project_id + " " + Table.from(Suffix.projects), true)){
 				while(res.next()) {
 					ids.add(res.getInt(1));
 				}
@@ -54,7 +57,7 @@ public class AnalysisCleaner {
 			for (AnalysisFull analysis : AnalysisFull.getAvailableAnalyses()) {
 				System.out.println("Checking " + analysis + " ...");
 				Set<Integer> notFound = new HashSet<>();
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT project_id FROM " + analysis.getFromSampleAnnotations(), true)){
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT " + Field.project_id + " " + Table.from(Suffix._variant_samples, analysis) + Table.join(Suffix._sample_annotations, analysis), true)){
 					while(res.next()) {
 						int id = res.getInt(1);
 						if (!ids.contains(id)) {

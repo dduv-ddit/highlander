@@ -43,10 +43,10 @@ import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-
 import java.sql.ResultSetMetaData;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -90,21 +90,18 @@ import org.apache.poi.xssf.usermodel.XSSFColor;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.dialog.AskSamplesDialog;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
 import be.uclouvain.ngs.highlander.UI.table.HeatMap;
 import be.uclouvain.ngs.highlander.UI.table.HeatMap.ColorRange;
 import be.uclouvain.ngs.highlander.UI.table.HeatMap.ConversionMethod;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Reference;
-
-import java.util.Arrays;
 
 public class IonCoverage extends JFrame {
 
@@ -151,7 +148,7 @@ public class IonCoverage extends JFrame {
 			sorters.put(bed, new EnumMap<Grouping, TableRowSorter<CoverageTableModel>>(Grouping.class));
 		}
 		try{
-			analysis = new AnalysisFull(new Analysis("panels_torrent_caller"));
+			analysis = new AnalysisFull("panels_torrent_caller");
 		}catch(Exception ex){
 			Tools.exception(ex);
 			JOptionPane.showMessageDialog(new JFrame(),  Tools.getMessage("Cannot retreive analysis panels_torrent_caller", ex), "Retreive panels_torrent_caller analysis",
@@ -161,7 +158,7 @@ public class IonCoverage extends JFrame {
 			coverages.clear();
 			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SHOW COLUMNS FROM ion_amplicon_coverage")) {
 				while(res.next()){
-					String col = Highlander.getDB().getDescribeColumnName(Schema.HIGHLANDER, res);
+					String col = Highlander.getDB().getDescribeColumnName(res);
 					if (col.startsWith("coverage_above_")){
 						coverages.add(col);
 					}

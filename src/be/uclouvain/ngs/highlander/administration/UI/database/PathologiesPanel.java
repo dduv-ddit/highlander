@@ -50,6 +50,8 @@ import be.uclouvain.ngs.highlander.administration.UI.ManagerPanel;
 import be.uclouvain.ngs.highlander.administration.UI.ProjectManager;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 
 /**
 * @author Raphael Helaers
@@ -373,7 +375,7 @@ public class PathologiesPanel extends ManagerPanel {
 				if (res == JOptionPane.YES_OPTION){
 					ProjectManager.toConsole("-----------------------------------------------------");
 					ProjectManager.toConsole("Deleting pathology " + pathology);
-					DB.update(Schema.HIGHLANDER, "DELETE FROM pathologies WHERE pathology_id = "+pathologyId);
+					DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.pathologies)+" WHERE pathology_id = "+pathologyId);
 					SwingUtilities.invokeLater(new Runnable() {
 						@Override
 						public void run() {

@@ -35,6 +35,8 @@ import java.util.TreeSet;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 
 /**
  * Software included in the analysis pipeline can generate files needed by Highlander.
@@ -69,7 +71,7 @@ public class Report implements Comparable<Report> {
 	}
 	
 	public void fetchInfo() throws Exception {
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * FROM `reports` WHERE software = '"+software+"'")) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * "+Table.from(Suffix.reports)+" WHERE software = '"+software+"'")) {
 			setFields(res);
 		}
 	}
@@ -121,7 +123,7 @@ public class Report implements Comparable<Report> {
 	}
 
 	private void insert(Analysis analysis, String file) throws Exception {
-		Highlander.getDB().update(Schema.HIGHLANDER, "INSERT INTO `reports` (software, software_description, path, analysis, file_extension, file_description) " +
+		Highlander.getDB().update(Schema.HIGHLANDER, "INSERT INTO "+Table.quoted(Suffix.reports)+" (software, software_description, path, analysis, file_extension, file_description) " +
 				"VALUES (" +
 				"'"+Highlander.getDB().format(Schema.HIGHLANDER, getSoftware())+"', " +
 				"'"+Highlander.getDB().format(Schema.HIGHLANDER, getDescription())+"', " +
@@ -132,7 +134,7 @@ public class Report implements Comparable<Report> {
 	}
 	
 	public void delete() throws Exception {
-		Highlander.getDB().update(Schema.HIGHLANDER, "DELETE FROM `reports` WHERE software = '"+Highlander.getDB().format(Schema.HIGHLANDER, getSoftware())+"'");
+		Highlander.getDB().update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.reports)+" WHERE software = '"+Highlander.getDB().format(Schema.HIGHLANDER, getSoftware())+"'");
 	}
 	
 	public String getSoftware() {
@@ -229,7 +231,7 @@ public class Report implements Comparable<Report> {
 	
 	public static Set<Report> getAvailableReports() throws Exception {
 		Set<Report> reports = new TreeSet<Report>();
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT DISTINCT(software) FROM `reports`")) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT DISTINCT(software) "+Table.from(Suffix.reports))) {
 			while (res.next()){
 				reports.add(new Report(res.getString(1)));
 			}

@@ -64,8 +64,11 @@ import be.uclouvain.ngs.highlander.UI.dialog.CreateRunSelection;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
 import be.uclouvain.ngs.highlander.UI.misc.WrapLayout;
 import be.uclouvain.ngs.highlander.administration.DbBuilder.FastqcResult;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.Report;
 import be.uclouvain.ngs.highlander.datatype.RunNGS;
 
@@ -277,9 +280,13 @@ public class FastQCViewer extends JFrame {
 			Map<String, Map<String, FastqcResult>> projects = new TreeMap<>();
 			for (RunNGS run : selectedRuns){
 				Map<String, FastqcResult> samples = new TreeMap<>();
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT sample, "+fastqcField+" FROM projects WHERE run_id = '"+run.getRun_id()+"' AND run_date = '"+run.getRun_date()+"' AND run_name = '"+run.getRun_name()+"'")) {
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+						"SELECT "+Field.sample+", "+fastqcField+" "
+								+ Table.from(Suffix.projects)
+								+ Table.join(Suffix.projects_info)
+								+ "WHERE run_id = '"+run.getRun_id()+"' AND run_date = '"+run.getRun_date()+"' AND run_name = '"+run.getRun_name()+"'")) {
 					while (res.next()){
-						samples.put(res.getString("sample"), FastqcResult.valueOf(res.getString(fastqcField)));
+						samples.put(res.getString(Field.sample.getName()), FastqcResult.valueOf(res.getString(fastqcField)));
 					}
 				}
 				projects.put(run.getRunLabel(), samples);

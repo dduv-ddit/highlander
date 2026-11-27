@@ -29,10 +29,11 @@
 
 package be.uclouvain.ngs.highlander.datatype.filter;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import javax.swing.JPanel;
 
@@ -41,10 +42,14 @@ import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.toolbar.FilteringPanel;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.database.VariantResults;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 public abstract class Filter extends JPanel {
 
@@ -183,8 +188,8 @@ public abstract class Filter extends JPanel {
 			try{
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
 						"SELECT `value` as sample "
-						+ "FROM " + Highlander.getCurrentAnalysis().getFromPossibleValues() 
-						+ "WHERE field = 'sample'"
+						+ Table.from(Suffix._possible_values, Highlander.getCurrentAnalysis()) 
+						+ "WHERE `"+Field.field+"` = 'sample'"
 						)) {
 					while (res.next()){
 						samples.add(res.getString("sample"));
@@ -253,7 +258,7 @@ public abstract class Filter extends JPanel {
 
 	public abstract void delete();
 
-	public abstract Map<Integer,String> getResultIds(Set<String> autoSamples) throws Exception;
+	public abstract Set<VariantIds> getResultIds(Set<String> autoSamples) throws Exception;
 
 	protected abstract List<Field> getQueryWhereFields() throws Exception;
 
@@ -286,6 +291,7 @@ public abstract class Filter extends JPanel {
 			variantResults = extractResults(res, headers, progressTxt, (nrow == -1));
 
 			Highlander.waitingPanel.setProgressDone();
+			Tools.print("Query results retreived");
 			try{
 				showProfilingData(timeQueryStart, timeRetreiveStart);
 			}catch(Exception ex){
@@ -299,104 +305,35 @@ public abstract class Filter extends JPanel {
 	public int retreiveCount(Set<String> autoSamples) throws Exception{
 		Highlander.waitingPanel.start(true);
 
-		Analysis analysis = Highlander.getCurrentAnalysis();
+		AnalysisFull analysis = Highlander.getCurrentAnalysis();
 
-		boolean includeStatic = false; 
-		boolean includeCustom = false; 
-		boolean includeGene = false; 
-		boolean includeProjects = false; 
-		boolean includePathologies = false; 
-		boolean includePopulations = false; 
-		boolean includeAlleleFrequencies = false;
-		boolean includeUserEvaluations = false;
-		boolean includeUserNumEvaluations = false;
-		boolean includeUserVariantsPublic = false;
-		boolean includeUserVariantsPrivate = false;
-		boolean includeUserGenesPublic = false;
-		boolean includeUserGenesPrivate = false;
-		boolean includeUserSamplesPublic = false;
-		boolean includeUserSamplesPrivate = false;
-
-		boolean includeTableWithJoinON = false;
-		
-		for (Field field : getQueryWhereFields()){
-			if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableStaticAnnotations())){
-				includeStatic = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableCustomAnnotations())){
-				includeCustom = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableGeneAnnotations())){
-				includeGene = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableProjects())){
-				includeProjects = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTablePathologies())){
-				includeProjects = true;
-				includePathologies = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTablePopulations())){
-				includeProjects = true;
-				includePopulations = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableAlleleFrequencies())){
-				includeAlleleFrequencies = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsEvaluations())){
-				includeUserEvaluations = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsNumEvaluations())){
-				includeUserNumEvaluations = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsVariants())){
-				if (field.toString().equalsIgnoreCase("variant_comments_public")) {
-					includeUserVariantsPublic = true;
-				}else {
-					includeUserVariantsPrivate = true;
-				}
-				includeTableWithJoinON = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsGenes())){
-				if (field.toString().equalsIgnoreCase("gene_comments_public")) {
-					includeUserGenesPublic = true;
-				}else {
-					includeUserGenesPrivate = true;
-				}
-				includeTableWithJoinON = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsSamples())){
-				if (field.toString().equalsIgnoreCase("sample_comments_public")) {
-					includeUserSamplesPublic = true;
-				}else {
-					includeUserSamplesPrivate = true;
-				}
-				includeTableWithJoinON = true;
-			}
-		}
+		List<Field> fields = getQueryWhereFields();
+		fields.add(Field.project_id);
+		fields.add(Field.gene_id);
+		fields.add(Field.variant_id);
+		fields.add(Field.variant_gene_id);
+		fields.add(Field.variant_project_id);
+		fields.add(Field.variant_gene_project_id);
+		boolean includeTableWithJoinON = Table.hasTableWithJoinON(fields);
 		
 		String whereClause = getQueryWhereClause(includeTableWithJoinON);
 		
 		if (whereClause.length() > 0){
-			if (!hasSamples() && !autoSamples.isEmpty() && !whereClause.contains(Field.variant_sample_id.getQueryWhereName(analysis, includeTableWithJoinON) + " IN (") && !whereClause.contains(Field.variant_sample_id.getQueryWhereName(analysis, includeTableWithJoinON) + " IS NULL")){
+			if (!hasSamples() && !autoSamples.isEmpty() && !whereClause.contains(Field.project_id.getQueryWhereName(analysis, includeTableWithJoinON) + " IN (") && !whereClause.contains(Field.project_id.getQueryWhereName(analysis, includeTableWithJoinON) + " IS NULL")){
 				System.out.println();
 				System.out.println("----------------------");
 				System.out.println(toString());
 				System.out.println("This filter has no sample list defined by the user");
 				System.out.println("Adding samples: " + autoSamples);
 				System.out.println("----------------------");
-				whereClause = "sample IN ("+HighlanderDatabase.makeSqlList(autoSamples, String.class)+") AND ("+whereClause+")"; 
-				includeProjects = true;
+				whereClause = Field.sample.getName() + " IN ("+HighlanderDatabase.makeSqlList(autoSamples, String.class)+") AND ("+whereClause+")"; 
+				fields.add(Field.sample);
 			}
 		}
 
 		StringBuilder query = new StringBuilder();
 		query.append("SELECT COUNT(*) ");
-		query.append("FROM "+analysis.getFromSampleAnnotations());		
-		if (includeStatic) query.append(analysis.getJoinStaticAnnotations());		
-		if (includeCustom) query.append(analysis.getJoinCustomAnnotations());		
-		if (includeGene) query.append(analysis.getJoinGeneAnnotations());		
-		if (includeProjects) query.append(analysis.getJoinProjects());		
-		if (includePathologies) query.append(analysis.getJoinPathologies());		
-		if (includePopulations) query.append(analysis.getJoinPopulations());		
-		if (includeAlleleFrequencies) query.append(analysis.getJoinAlleleFrequencies());		
-		if (includeUserEvaluations) query.append(analysis.getJoinUserAnnotationsEvaluations());		
-		if (includeUserNumEvaluations) query.append(analysis.getJoinUserAnnotationsNumEvaluations());		
-		if (includeUserVariantsPrivate) query.append(analysis.getJoinUserAnnotationsVariantsPrivate());		
-		if (includeUserVariantsPublic) query.append(analysis.getJoinUserAnnotationsVariantsPublic());		
-		if (includeUserGenesPrivate) query.append(analysis.getJoinUserAnnotationsGenesPrivate());		
-		if (includeUserGenesPublic) query.append(analysis.getJoinUserAnnotationsGenesPublic());		
-		if (includeUserSamplesPrivate) query.append(analysis.getJoinUserAnnotationsSamplesPrivate());		
-		if (includeUserSamplesPublic) query.append(analysis.getJoinUserAnnotationsSamplesPublic());		
+		query.append(Table.from(fields, analysis, Stream.of(Suffix._sample_annotations)));
 		if (whereClause.length() > 0){
 				query.append("WHERE ");
 				query.append(whereClause);
@@ -412,128 +349,45 @@ public abstract class Filter extends JPanel {
 			}
 		}		
 		Highlander.waitingPanel.stop();
-
+		Tools.print("Query results retreived");
+		
 		return count;
 	}
 
 	public String getQuery(List<Field> headers, Set<String> autoSamples) throws Exception {
-		Analysis analysis = Highlander.getCurrentAnalysis();
+		AnalysisFull analysis = Highlander.getCurrentAnalysis();
 
-		boolean includeStatic = false; 
-		boolean includeCustom = false; 
-		boolean includeGene = false; 
-		boolean includeProjects = false; 
-		boolean includePathologies = false; 
-		boolean includePopulations = false; 
-		boolean includeAlleleFrequencies = false;
-		boolean includeUserEvaluations = false;
-		boolean includeUserNumEvaluations = false;
-		boolean includeUserVariantsPublic = false;
-		boolean includeUserVariantsPrivate = false;
-		boolean includeUserGenesPublic = false;
-		boolean includeUserGenesPrivate = false;
-		boolean includeUserSamplesPublic = false;
-		boolean includeUserSamplesPrivate = false;
+		Set<Field> selectFields = new LinkedHashSet<Field>();
+		selectFields.addAll(headers);
+		selectFields.add(Field.project_id);
+		selectFields.add(Field.gene_id);
+		selectFields.add(Field.variant_id);
+		selectFields.add(Field.variant_gene_id);
+		selectFields.add(Field.variant_project_id);
+		selectFields.add(Field.variant_gene_project_id);
 
-		boolean includeTableWithJoinON = false;
-		
-		Set<Field> headersAndWhereClause = new LinkedHashSet<Field>();
-		headersAndWhereClause.addAll(headers);
-		headersAndWhereClause.addAll(getQueryWhereFields());
-		for (Field field : headersAndWhereClause){
-			if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableStaticAnnotations())){
-				includeStatic = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableCustomAnnotations())){
-				includeCustom = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableGeneAnnotations())){
-				includeGene = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableProjects())){
-				includeProjects = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTablePathologies())){
-				includeProjects = true;
-				includePathologies = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTablePopulations())){
-				includeProjects = true;
-				includePopulations = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableAlleleFrequencies())){
-				includeAlleleFrequencies = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsEvaluations())){
-				includeUserEvaluations = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsNumEvaluations())){
-				includeUserNumEvaluations = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsVariants())){
-				if (field.toString().equalsIgnoreCase("variant_comments_public")) {
-					includeUserVariantsPublic = true;
-				}else {
-					includeUserVariantsPrivate = true;
-				}
-				includeTableWithJoinON = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsGenes())){
-				if (field.toString().equalsIgnoreCase("gene_comments_public")) {
-					includeUserGenesPublic = true;
-				}else {
-					includeUserGenesPrivate = true;
-				}
-				includeTableWithJoinON = true;
-			}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsSamples())){
-				if (field.toString().equalsIgnoreCase("sample_comments_public")) {
-					includeUserSamplesPublic = true;
-				}else {
-					includeUserSamplesPrivate = true;
-				}
-				includeTableWithJoinON = true;
-			}
-		}
+		Set<Field> whereFields = new LinkedHashSet<Field>();
+		whereFields.addAll(getQueryWhereFields());
 
-		Set<Field> neededFields = new LinkedHashSet<Field>();
-		neededFields.addAll(headers);
-		neededFields.add(Field.variant_sample_id);
-		neededFields.add(Field.chr);
-		neededFields.add(Field.pos);
-		neededFields.add(Field.length);
-		neededFields.add(Field.reference);
-		neededFields.add(Field.alternative);
-		neededFields.add(Field.gene_symbol);
+		boolean includeTableWithJoinON = Table.hasTableWithJoinON(new ArrayList<>(selectFields), new ArrayList<>(whereFields));
 
 		String whereClause = getQueryWhereClause(includeTableWithJoinON);
 		
 		if (whereClause.length() > 0){
-			if (!hasSamples() && !autoSamples.isEmpty() && !whereClause.contains(Field.variant_sample_id.getQueryWhereName(analysis, includeTableWithJoinON) + " IN (") && !whereClause.contains(Field.variant_sample_id.getQueryWhereName(analysis, includeTableWithJoinON) + " IS NULL")){
+			if (!hasSamples() && !autoSamples.isEmpty() && !whereClause.contains(Field.project_id.getQueryWhereName(analysis, includeTableWithJoinON) + " IN (") && !whereClause.contains(Field.project_id.getQueryWhereName(analysis, includeTableWithJoinON) + " IS NULL")){
 				System.out.println();
 				System.out.println("----------------------");
 				System.out.println(toString());
 				System.out.println("This filter has no sample list defined by the user");
 				System.out.println("Adding samples: " + autoSamples);
 				System.out.println("----------------------");
-				whereClause = "sample IN ("+HighlanderDatabase.makeSqlList(autoSamples, String.class)+") AND ("+whereClause+")"; 
-				includeProjects = true;
+				whereClause = Field.sample.getName() + " IN ("+HighlanderDatabase.makeSqlList(autoSamples, String.class)+") AND ("+whereClause+")"; 
+				whereFields.add(Field.sample);
 			}
 		}
-
+		
 		StringBuilder query = new StringBuilder();
-		query.append("SELECT ");
-		for (Field field : neededFields){
-			query.append(field.getQuerySelectName(analysis, includeTableWithJoinON)+", ");
-		}
-		query.delete(query.length()-2, query.length());
-
-		query.append(" FROM "+analysis.getFromSampleAnnotations());		
-		if (includeStatic) query.append(analysis.getJoinStaticAnnotations());		
-		if (includeCustom) query.append(analysis.getJoinCustomAnnotations());		
-		if (includeGene) query.append(analysis.getJoinGeneAnnotations());		
-		if (includeProjects) query.append(analysis.getJoinProjects());		
-		if (includePathologies) query.append(analysis.getJoinPathologies());		
-		if (includePopulations) query.append(analysis.getJoinPopulations());		
-		if (includeAlleleFrequencies) query.append(analysis.getJoinAlleleFrequencies());		
-		if (includeUserEvaluations) query.append(analysis.getJoinUserAnnotationsEvaluations());		
-		if (includeUserNumEvaluations) query.append(analysis.getJoinUserAnnotationsNumEvaluations());		
-		if (includeUserVariantsPrivate) query.append(analysis.getJoinUserAnnotationsVariantsPrivate());		
-		if (includeUserVariantsPublic) query.append(analysis.getJoinUserAnnotationsVariantsPublic());		
-		if (includeUserGenesPrivate) query.append(analysis.getJoinUserAnnotationsGenesPrivate());		
-		if (includeUserGenesPublic) query.append(analysis.getJoinUserAnnotationsGenesPublic());		
-		if (includeUserSamplesPrivate) query.append(analysis.getJoinUserAnnotationsSamplesPrivate());		
-		if (includeUserSamplesPublic) query.append(analysis.getJoinUserAnnotationsSamplesPublic());		
-
+		query.append(Table.selectFrom(new ArrayList<>(selectFields), new ArrayList<>(whereFields), analysis, Stream.of(Suffix._sample_annotations)));
 		if (whereClause.length() > 0){
 			query.append("WHERE ");
 			query.append(whereClause);

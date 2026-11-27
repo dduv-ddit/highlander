@@ -229,7 +229,7 @@ public class ProfilePanel extends JPanel {
 					public void run(){
 	  				Set<Interval> set = new HashSet<>();
 	  				try{
-	  					set = Interval.fetchIntervals(mainFrame.getVariantTable().getSelectedVariantsId());
+	  					set = Interval.fetchIntervals(mainFrame.getVariantTable().getSelectedVariantsIds());
 	  				}catch(Exception ex){
 	  					ex.printStackTrace();
 	  				}

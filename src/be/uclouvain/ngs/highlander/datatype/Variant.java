@@ -33,24 +33,68 @@ import java.io.StringWriter;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Tools;
+import be.uclouvain.ngs.highlander.database.DBUtils;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.Field.StructuralVariantType;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import net.sf.samtools.SAMFileHeader;
 import net.sf.samtools.SAMFileReader;
 import net.sf.samtools.SAMTextHeaderCodec;
 
 public class Variant implements Comparable<Variant> {
 
+	public enum Impact {HIGH,MODERATE,LOW,MODIFIER}
+	public enum VariantType {SNV,MNV,INS,DEL,SV}
+	public enum Zygosity {Homozygous,Heterozygous,Reference}
+	public enum SOVariantClass {
+		SNV,
+		substitution,
+		Alu_deletion,
+		Alu_insertion,
+		HERV_deletion,
+		HERV_insertion,
+		LINE1_deletion,
+		LINE1_insertion,
+		SVA_deletion,
+		SVA_insertion,
+		complex_chromosomal_rearrangement,
+		complex_structural_alteration,
+		complex_substitution,
+		copy_number_gain,
+		copy_number_loss,
+		copy_number_variation,
+		duplication,
+		interchromosomal_breakpoint,
+		interchromosomal_translocation,
+		intrachromosomal_breakpoint,
+		intrachromosomal_translocation,
+		inversion,
+		loss_of_heterozygosity,
+		mobile_element_deletion,
+		mobile_element_insertion,
+		novel_sequence_insertion,
+		short_tandem_repeat_variation,
+		tandem_duplication,
+		translocation,
+		deletion,
+		indel,
+		insertion,
+		sequence_alteration,
+		probe,
+		}
+
+	
 	private String chr;
 	private int pos;
 	private int length;
@@ -191,12 +235,10 @@ public class Variant implements Comparable<Variant> {
 		}
 	}
 	
-	public Variant(int variantSampleId) throws Exception {
+	public Variant(long id, Field idField, AnalysisFull analysis) throws Exception {
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-				"SELECT "+Field.chr+", "+Field.pos+", "+Field.length+", "+Field.reference+", "+Field.alternative+", "+Field.variant_type+" "
-				+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-				+ Highlander.getCurrentAnalysis().getJoinStaticAnnotations()
-				+ "WHERE "+Field.variant_sample_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = " + variantSampleId
+				Table.selectFrom(Stream.of(Field.chr, Field.pos, Field.length, Field.reference, Field.alternative, Field.variant_type), Stream.of(idField), analysis)
+				+ "WHERE "+idField.getQueryWhereName(analysis, false)+" = " + id
 				)) {
 			if (res.next()){
 				this.chr = res.getString(Field.chr.getName());
@@ -207,19 +249,17 @@ public class Variant implements Comparable<Variant> {
 				this.variantType = VariantType.valueOf(res.getString(Field.variant_type.getName()));
 				inferStructuralVariantType();
 			}else{
-				throw new Exception("Id " + variantSampleId + " not found in the database");
+				throw new Exception(idField + " " + id + " not found in the database");
 			}
 		}
 	}
 
-	public static Set<Variant> fetchVariants(List<Integer> variantSampleIds) throws Exception {
+	public static Set<Variant> fetchVariants(List<Long> ids, Field idField, AnalysisFull analysis) throws Exception {
 		Set<Variant> set = new TreeSet<Variant>();
-		if (!variantSampleIds.isEmpty()){
+		if (!ids.isEmpty()){
 			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-					"SELECT "+Field.chr+", "+Field.pos+", "+Field.length+", "+Field.reference+", "+Field.alternative+", "+Field.variant_type+" "
-							+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-							+ Highlander.getCurrentAnalysis().getJoinStaticAnnotations()
-							+ "WHERE "+Field.variant_sample_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" IN (" + HighlanderDatabase.makeSqlList(variantSampleIds, Integer.class) + ")"
+					Table.selectFrom(Stream.of(Field.chr, Field.pos, Field.length, Field.reference, Field.alternative, Field.variant_type), Stream.of(idField), analysis)
+							+ "WHERE "+idField.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(ids, Long.class) + ")"
 					)) {
 				while (res.next()){
 					set.add(new Variant(res.getString(Field.chr.getName()), res.getInt(Field.pos.getName()), res.getInt(Field.length.getName()),  res.getString(Field.reference.getName()), res.getString(Field.alternative.getName()), VariantType.valueOf(res.getString(Field.variant_type.getName()))));
@@ -229,6 +269,101 @@ public class Variant implements Comparable<Variant> {
 		return set;
 	}
 
+	public long getVariantId(AnalysisFull analysis) throws Exception {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+				"SELECT `"+Field.variant_id+"` "
+				+ Table.from(Suffix._variants, analysis)
+				+ Table.join(Suffix._chromosomes, analysis)
+				+ Table.joinReferenceAllele(analysis.getReference())
+				+ Table.joinAlternativeAllele(analysis.getReference())
+				+ "WHERE "+Field.chr.getQueryWhereName(analysis, false)+" = '" + chr + "'"
+				+ " AND "+Field.pos.getQueryWhereName(analysis, false)+" = " + pos
+				+ " AND "+Field.length.getQueryWhereName(analysis, false)+" = " + length
+				+ " AND ref."+Field.sequence_md5+" = MD5('" + ref + "')"
+				+ " AND alt."+Field.sequence_md5+" = MD5('" + alt + "')"
+				)) {
+			if (res.next()){
+				return res.getLong(Field.variant_id.getName());
+			}else{
+				throw new Exception("Variant not found in the database");
+			}
+		}
+	}
+	
+	public long getVariantGeneId(String geneSymbol, AnalysisFull analysis) throws Exception {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+				"SELECT `"+Field.variant_gene_id+"` "
+				+ Table.from(Suffix._variants, analysis)
+				+ Table.join(Suffix._chromosomes, analysis)
+				+ Table.joinReferenceAllele(analysis.getReference())
+				+ Table.joinAlternativeAllele(analysis.getReference())
+				+ Table.join(Suffix._variant_genes, analysis)
+				+ Table.join(Suffix._genes, analysis)
+				+ "WHERE "+Field.chr.getQueryWhereName(analysis, false)+" = '" + chr + "'"
+				+ " AND "+Field.pos.getQueryWhereName(analysis, false)+" = " + pos
+				+ " AND "+Field.length.getQueryWhereName(analysis, false)+" = " + length
+				+ " AND ref."+Field.sequence_md5+" = MD5('" + ref + "')"
+				+ " AND alt."+Field.sequence_md5+" = MD5('" + alt + "')"
+				+ " AND "+Field.gene_symbol.getQueryWhereName(analysis, false)+" = '" + geneSymbol + "'"
+				)) {
+			if (res.next()){
+				return res.getLong(Field.variant_gene_id.getName());
+			}else{
+				throw new Exception("Variant not found in the database");
+			}
+		}
+	}
+	
+	public long getVariantProjectId(String sample, AnalysisFull analysis) throws Exception {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+				"SELECT `"+Field.variant_project_id+"` "
+				+ Table.from(Suffix._variants, analysis)
+				+ Table.join(Suffix._chromosomes, analysis)
+				+ Table.joinReferenceAllele(analysis.getReference())
+				+ Table.joinAlternativeAllele(analysis.getReference())
+				+ Table.join(Suffix._variant_samples, analysis)
+				+ Table.join(Suffix.projects, analysis)
+				+ "WHERE "+Field.chr.getQueryWhereName(analysis, false)+" = '" + chr + "'"
+				+ " AND "+Field.pos.getQueryWhereName(analysis, false)+" = " + pos
+				+ " AND "+Field.length.getQueryWhereName(analysis, false)+" = " + length
+				+ " AND ref."+Field.sequence_md5+" = MD5('" + ref + "')"
+				+ " AND alt."+Field.sequence_md5+" = MD5('" + alt + "')"
+				+ " AND "+Field.sample.getQueryWhereName(analysis, false)+" = '" + sample + "'"
+				)) {
+			if (res.next()){
+				return res.getLong(Field.variant_project_id.getName());
+			}else{
+				throw new Exception("Variant not found in the database");
+			}
+		}
+	}
+	
+	public long getVariantGeneProjectId(String geneSymbol, String sample, AnalysisFull analysis) throws Exception {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+				"SELECT `"+Field.variant_gene_project_id+"` "
+				+ Table.from(Suffix._variants, analysis)
+				+ Table.join(Suffix._chromosomes, analysis)
+				+ Table.joinReferenceAllele(analysis.getReference())
+				+ Table.joinAlternativeAllele(analysis.getReference())
+				+ Table.join(Suffix._variant_genes_samples, analysis)
+				+ Table.join(Suffix._genes, analysis)
+				+ Table.join(Suffix.projects, analysis)
+				+ "WHERE "+Field.chr.getQueryWhereName(analysis, false)+" = '" + chr + "'"
+				+ " AND "+Field.pos.getQueryWhereName(analysis, false)+" = " + pos
+				+ " AND "+Field.length.getQueryWhereName(analysis, false)+" = " + length
+				+ " AND ref."+Field.sequence_md5+" = MD5('" + ref + "')"
+				+ " AND alt."+Field.sequence_md5+" = MD5('" + alt + "')"
+				+ " AND "+Field.gene_symbol.getQueryWhereName(analysis, false)+" = '" + geneSymbol + "'"
+				+ " AND "+Field.sample.getQueryWhereName(analysis, false)+" = '" + sample + "'"
+				)) {
+			if (res.next()){
+				return res.getLong(Field.variant_gene_project_id.getName());
+			}else{
+				throw new Exception("Variant not found in the database (WARNING: **only** variants evaluated by users have a variant_gene_project_id)");
+			}
+		}
+	}
+	
 	public String getChromosome() {
 		return chr;
 	}
@@ -417,7 +552,7 @@ public class Variant implements Comparable<Variant> {
 	 * @return the variant with position in destination reference or null if the position doesn't exist in destination reference
 	 * @throws Exception
 	 */
-	public Variant liftOver(Reference from, Reference to) throws Exception {
+	public Variant liftOverOnline(Reference from, Reference to) throws Exception {
 		System.out.println("Submiting to rest.ensembl.org liftover of " + toString() + " from " + from + " to " + to);
 		String result = Tools.httpGet("https://rest.ensembl.org/map/"+from.getSpecies()+"/GRC"+from.getSpecies().charAt(0)+from.getGenomeVersion()+"/"+chr+":"+pos+".."+pos+"/GRC"+to.getSpecies().charAt(0)+to.getGenomeVersion()+"?content-type=application/json");
 		JsonObject json = new JsonParser().parse(result).getAsJsonObject();
@@ -431,6 +566,25 @@ public class Variant implements Comparable<Variant> {
 			return null;
 		}
 	}
+	
+	/**
+	 * 
+	 * @param from source reference
+	 * @param to	destination reference
+	 * @return the variant with position in destination reference or null if the position doesn't exist in destination reference
+	 * @throws Exception
+	 */
+	public Variant liftOver(Reference from, Reference to) throws Exception {
+		String[] mapped = DBUtils.liftOverPosition(from, to, chr, pos);
+		if (mapped == null) return null;
+		boolean reversed = mapped[2].equals("-1");
+		//Reverse strand: multi-base variants would need their start shifted, not supported (treated as unmappable)
+		if (reversed && (variantType != VariantType.SNV || ref == null || alt == null)) return null;
+		String newRef = reversed ? Tools.reverseComplement(ref) : ref;
+		String newAlt = reversed ? Tools.reverseComplement(alt) : alt;
+		return new Variant(mapped[0], Integer.parseInt(mapped[1]), length, newRef, newAlt, variantType);
+	}
+
 	
 	@Override
 	public int hashCode() {

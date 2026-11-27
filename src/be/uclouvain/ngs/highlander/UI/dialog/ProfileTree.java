@@ -1646,7 +1646,7 @@ public class ProfileTree extends JDialog implements TreeWillExpandListener {
 			case VARIANT_LIST:
 				return getDescriptionVariantList(Highlander.getLoggedUser().loadVariantList(new Analysis(category), listFullPath, null, null, null, null, null, null), title);
 			case FILTERS_TEMPLATE:
-				return getDescriptionFiltersTemplate(Highlander.getLoggedUser().loadFiltersTemplate(new Analysis(category), listFullPath), title);
+				return getDescriptionFiltersTemplate(Highlander.getLoggedUser().loadFiltersTemplate(Highlander.getAnalysis(category), listFullPath), title);
 			case FOLDER:
 			case SETTINGS:
 			case HISTORY:
@@ -1668,13 +1668,17 @@ public class ProfileTree extends JDialog implements TreeWillExpandListener {
 		panel.add(titleLabel, new GridBagConstraints(0, row++, 2, 1, 1.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.HORIZONTAL, new Insets(5, 5, 5, 5), 0, 0));
 		switch(linkedData.get(node).getLink()) {
 		case ANALYSIS:
-			AnalysisFull analysis = Highlander.getAnalysis(node.getAnalysis().toString());
-			panel.add(new JLabel("Reference "), new GridBagConstraints(0, row, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
-			panel.add(new JLabel(analysis.getReference().toString()), new GridBagConstraints(1, row++, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.HORIZONTAL, new Insets(5, 5, 5, 5), 0, 0));
-			panel.add(new JLabel("Sequencing target "), new GridBagConstraints(0, row, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
-			panel.add(new JLabel(analysis.getSequencingTarget().toString()), new GridBagConstraints(1, row++, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.HORIZONTAL, new Insets(5, 5, 5, 5), 0, 0));
-			panel.add(new JLabel("Variant caller "), new GridBagConstraints(0, row, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
-			panel.add(new JLabel(analysis.getVariantCaller().toString()), new GridBagConstraints(1, row++, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.HORIZONTAL, new Insets(5, 5, 5, 5), 0, 0));
+			try {
+				AnalysisFull analysis = Highlander.getAnalysis(node.getAnalysis().toString());
+				panel.add(new JLabel("Reference "), new GridBagConstraints(0, row, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+				panel.add(new JLabel(analysis.getReference().toString()), new GridBagConstraints(1, row++, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.HORIZONTAL, new Insets(5, 5, 5, 5), 0, 0));
+				panel.add(new JLabel("Sequencing target "), new GridBagConstraints(0, row, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+				panel.add(new JLabel(analysis.getSequencingTarget().toString()), new GridBagConstraints(1, row++, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.HORIZONTAL, new Insets(5, 5, 5, 5), 0, 0));
+				panel.add(new JLabel("Variant caller "), new GridBagConstraints(0, row, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+				panel.add(new JLabel(analysis.getVariantCaller().toString()), new GridBagConstraints(1, row++, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.HORIZONTAL, new Insets(5, 5, 5, 5), 0, 0));
+			} catch (Exception ex) {
+				Tools.exception(ex);
+			}
 			break;
 		case REFERENCE:
 			Reference reference = node.getReference();
@@ -1919,7 +1923,7 @@ public class ProfileTree extends JDialog implements TreeWillExpandListener {
 			if (rootNode.getLevel() > 1) {
 				try{
 					String category = (stuff.isLinked()) ? rootNode.getKey() : null;
-					Analysis analysis = (stuff.isAnalysisLinked()) ? new Analysis(rootNode.getKey()) : null;
+					AnalysisFull analysis = (stuff.isAnalysisLinked()) ? Highlander.getAnalysis(rootNode.getKey()) : null;
 					Reference reference = (stuff.isReferenceLinked()) ? ProfileTree.getReference(rootNode.getKey()) : null;
 					Field field = (stuff.isFieldLinked()) ? Field.getField(rootNode.getKey()) : null;
 					List<String> folders = Highlander.getLoggedUser().loadFolders(stuff, category);
@@ -2030,7 +2034,7 @@ public class ProfileTree extends JDialog implements TreeWillExpandListener {
 	
 	public class ProfileNode extends DefaultMutableTreeNode {
 		private UserData userData;
-		private Analysis analysis;
+		private AnalysisFull analysis;
 		private Reference reference;
 		private Field field;
 		private ImageIcon icon;
@@ -2038,7 +2042,7 @@ public class ProfileTree extends JDialog implements TreeWillExpandListener {
 		private String fullPath;
 		private List<String> values;
 		
-		public ProfileNode(UserData userData, Analysis analysis, Reference reference, Field field, String fullPath, String key, List<String> values, ImageIcon icon){
+		public ProfileNode(UserData userData, AnalysisFull analysis, Reference reference, Field field, String fullPath, String key, List<String> values, ImageIcon icon){
 			super(key, true);
 			this.userData = userData;
 			this.analysis = analysis;
@@ -2056,7 +2060,7 @@ public class ProfileTree extends JDialog implements TreeWillExpandListener {
 			this(userData, null, null, null, fullPath, key, values, icon);
 		}
 		
-		public ProfileNode(UserData userData, Analysis analysis, String fullPath, String key, List<String> values, ImageIcon icon){
+		public ProfileNode(UserData userData, AnalysisFull analysis, String fullPath, String key, List<String> values, ImageIcon icon){
 			this(userData, analysis, null, null, fullPath, key, values, icon);
 		}
 		
@@ -2099,7 +2103,7 @@ public class ProfileTree extends JDialog implements TreeWillExpandListener {
 			}
 		}
 		
-		public Analysis getAnalysis(){
+		public AnalysisFull getAnalysis(){
 			return analysis;
 		}
 		
@@ -2128,14 +2132,14 @@ public class ProfileTree extends JDialog implements TreeWillExpandListener {
 			setUserObject(newKey);			
 		}
 		
-		public void reComputeFullPath(){
+		public void reComputeFullPath() throws Exception{
 			StringBuilder sb = new StringBuilder();
 			TreeNode[] path = getPath();
 			for (int i=1 ; i < path.length ; i++){
 				ProfileNode node = (ProfileNode) path[i];
 				if (i == 2 && linkedData.containsKey(node)){
 					if (analysis != null && !node.getKey().equals(analysis.toString())){
-						analysis = new Analysis(node.getKey());
+						analysis = Highlander.getAnalysis(node.getKey());
 					}else if (reference != null && !node.getKey().equals(reference.toString())){
 						reference = ProfileTree.getReference(node.getKey());
 					}else if (field != null && !node.getKey().equals(field.toString())){

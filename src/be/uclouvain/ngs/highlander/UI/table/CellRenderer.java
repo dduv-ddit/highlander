@@ -63,6 +63,7 @@ import be.uclouvain.ngs.highlander.database.Field.Reporting;
 import be.uclouvain.ngs.highlander.database.Field.Segregation;
 import be.uclouvain.ngs.highlander.database.Field.Tag;
 import be.uclouvain.ngs.highlander.database.Field.Validation;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.HeatMapCriterion;
 import be.uclouvain.ngs.highlander.datatype.HighlightCriterion;
 
@@ -181,9 +182,9 @@ public class CellRenderer {
     else label.setBackground(oddColor);
     if (!isSelected) {
     	if (isVariantsTable) {
-    		String uniqueVariantId = table.getUniqueVariantId(row);
-    		for (String unique : table.getSelectedUniqueVariantId()) {
-    			if (unique.equals(uniqueVariantId)) {
+    		long uniqueVariantId = table.getVariantIds(row).variant_id();
+    		for (VariantIds unique : table.getSelectedVariantsIds()) {
+    			if (unique.variant_id() == uniqueVariantId) {
     				if (row%2 == 0) label.setBackground(Resources.getTableEvenRowBackgroundColor(table.getColor(TargetColor.SAME_VARIANT)));
     		    else label.setBackground(Resources.getTableOddRowBackgroundColor(table.getColor(TargetColor.SAME_VARIANT)));
     			}

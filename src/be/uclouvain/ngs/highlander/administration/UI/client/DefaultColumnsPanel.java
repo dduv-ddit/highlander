@@ -57,6 +57,8 @@ import be.uclouvain.ngs.highlander.administration.users.User.Settings;
 import be.uclouvain.ngs.highlander.administration.users.User.UserData;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
@@ -204,7 +206,7 @@ public class DefaultColumnsPanel extends ManagerPanel {
 				}
 			});
 			try {
-				Highlander.getDB().update(Schema.HIGHLANDER, "DELETE FROM users_data WHERE `key` = 'DEFAULT_COLUMNS' AND `analysis` = '"+to+"'");
+				Highlander.getDB().update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.users_data)+" WHERE `key` = 'DEFAULT_COLUMNS' AND `analysis` = '"+to+"'");
 				Highlander.getDB().update(Schema.HIGHLANDER, "INSERT INTO users_data (`username`, `type`, `analysis`, `key`, `value`) SELECT `username`, `type`, '"+to+"', `key`, `value` FROM Highlander.users_data WHERE `key` = 'DEFAULT_COLUMNS' AND `analysis` = '"+from+"' ORDER by id");
 			}catch (Exception ex) {
 				ProjectManager.toConsole(ex);

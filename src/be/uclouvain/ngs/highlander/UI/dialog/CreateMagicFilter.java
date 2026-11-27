@@ -30,6 +30,14 @@
 package be.uclouvain.ngs.highlander.UI.dialog;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ComponentEvent;
@@ -37,73 +45,6 @@ import java.awt.event.ComponentListener;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
 import java.awt.event.WindowEvent;
-
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.JCheckBox;
-import javax.swing.JComboBox;
-import javax.swing.JDialog;
-import javax.swing.JLabel;
-import javax.swing.JList;
-import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.JButton;
-import javax.swing.JScrollPane;
-import javax.swing.JSpinner;
-import javax.swing.JTextArea;
-import javax.swing.JTextField;
-import javax.swing.JToggleButton;
-import javax.swing.ScrollPaneConstants;
-import javax.swing.SpinnerNumberModel;
-import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
-
-import org.javadev.AnimatingCardLayout;
-import org.javadev.effects.SlideAnimation;
-
-import be.uclouvain.ngs.highlander.Highlander;
-import be.uclouvain.ngs.highlander.Resources;
-import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
-import be.uclouvain.ngs.highlander.Resources.Palette;
-import be.uclouvain.ngs.highlander.UI.misc.HighlanderObserver;
-import be.uclouvain.ngs.highlander.UI.toolbar.FilteringPanel;
-import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
-import be.uclouvain.ngs.highlander.datatype.Interval;
-import be.uclouvain.ngs.highlander.datatype.filter.CombinedHeterozygousVariants;
-import be.uclouvain.ngs.highlander.datatype.filter.CommonGeneVariants;
-import be.uclouvain.ngs.highlander.datatype.filter.Filter;
-import be.uclouvain.ngs.highlander.datatype.filter.Intervals;
-import be.uclouvain.ngs.highlander.datatype.filter.MultipleNucleotidesPolymorphisms;
-import be.uclouvain.ngs.highlander.datatype.filter.PathologyFrequency;
-import be.uclouvain.ngs.highlander.datatype.filter.SameCodon;
-import be.uclouvain.ngs.highlander.datatype.filter.SampleSpecificVariants;
-import be.uclouvain.ngs.highlander.datatype.filter.VariantsCommonToSamples;
-import be.uclouvain.ngs.highlander.datatype.filter.CommonGeneVariants.NumVariantThreshold;
-import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter.ComparisonOperator;
-import be.uclouvain.ngs.highlander.datatype.filter.Filter.FilterType;
-import be.uclouvain.ngs.highlander.datatype.filter.Filter.LogicalOperator;
-import be.uclouvain.ngs.highlander.datatype.filter.VariantsCommonToSamples.VCSCriterion;
-import ca.odell.glazedlists.GlazedLists;
-import ca.odell.glazedlists.matchers.TextMatcherEditor;
-import ca.odell.glazedlists.swing.AutoCompleteSupport;
-
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.GridBagLayout;
-import java.awt.GridBagConstraints;
-import java.awt.GridLayout;
-import java.awt.Insets;
-
-import javax.swing.JRadioButton;
-
-import java.awt.Component;
-import java.awt.FlowLayout;
-
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -115,10 +56,66 @@ import java.util.Map.Entry;
 import java.util.Set;
 import java.util.TreeSet;
 
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JRadioButton;
+import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.JToggleButton;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import javax.swing.border.Border;
 import javax.swing.border.EtchedBorder;
+
+import org.javadev.AnimatingCardLayout;
+import org.javadev.effects.SlideAnimation;
+
+import be.uclouvain.ngs.highlander.Highlander;
+import be.uclouvain.ngs.highlander.Resources;
+import be.uclouvain.ngs.highlander.Resources.Img;
+import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
+import be.uclouvain.ngs.highlander.UI.misc.HighlanderObserver;
+import be.uclouvain.ngs.highlander.UI.toolbar.FilteringPanel;
+import be.uclouvain.ngs.highlander.database.Field;
+import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.datatype.Interval;
+import be.uclouvain.ngs.highlander.datatype.filter.CombinedHeterozygousVariants;
+import be.uclouvain.ngs.highlander.datatype.filter.CommonGeneVariants;
+import be.uclouvain.ngs.highlander.datatype.filter.CommonGeneVariants.NumVariantThreshold;
+import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter.ComparisonOperator;
+import be.uclouvain.ngs.highlander.datatype.filter.Filter;
+import be.uclouvain.ngs.highlander.datatype.filter.Filter.FilterType;
+import be.uclouvain.ngs.highlander.datatype.filter.Filter.LogicalOperator;
+import be.uclouvain.ngs.highlander.datatype.filter.Intervals;
+import be.uclouvain.ngs.highlander.datatype.filter.MultipleNucleotidesPolymorphisms;
+import be.uclouvain.ngs.highlander.datatype.filter.PathologyFrequency;
+import be.uclouvain.ngs.highlander.datatype.filter.SameCodon;
+import be.uclouvain.ngs.highlander.datatype.filter.SampleSpecificVariants;
+import be.uclouvain.ngs.highlander.datatype.filter.VariantsCommonToSamples;
+import be.uclouvain.ngs.highlander.datatype.filter.VariantsCommonToSamples.VCSCriterion;
+import ca.odell.glazedlists.GlazedLists;
+import ca.odell.glazedlists.matchers.TextMatcherEditor;
+import ca.odell.glazedlists.swing.AutoCompleteSupport;
 
 public class CreateMagicFilter extends JDialog {
 
@@ -202,7 +199,7 @@ public class CreateMagicFilter extends JDialog {
 		this.filter = criterion;
 		List<String> listap = new ArrayList<String>(); 
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-				"SELECT `value` FROM "+Highlander.getCurrentAnalysis().getFromPossibleValues()+"WHERE `field` = 'sample' ORDER BY `value`")) {
+				"SELECT `value` "+Table.from(Suffix._possible_values, Highlander.getCurrentAnalysis())+"WHERE `"+Field.field+"` = '"+Field.sample+"' ORDER BY `value`")) {
 			while (res.next()){
 				listap.add(res.getString(1));
 			}
@@ -215,7 +212,7 @@ public class CreateMagicFilter extends JDialog {
 		listap.clear();
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
 				"SELECT "+Field.pathology.getQuerySelectName(Highlander.getCurrentAnalysis(), false) + " "
-				+ "FROM "+Highlander.getCurrentAnalysis().getFromPathologies()
+				+ Table.from(Suffix.pathologies)
 				)) {
 			while (res.next()){
 				listap.add(res.getString(1));

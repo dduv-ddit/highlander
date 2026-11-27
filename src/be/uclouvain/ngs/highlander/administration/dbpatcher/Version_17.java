@@ -22,7 +22,7 @@
  *****************************************************************************************/
 
 package be.uclouvain.ngs.highlander.administration.dbpatcher;
-
+/*
 import java.io.File;
 import java.io.FileWriter;
 import java.text.DateFormat;
@@ -57,6 +57,7 @@ import be.uclouvain.ngs.highlander.datatype.Reference;
 import be.uclouvain.ngs.highlander.datatype.Report;
 import be.uclouvain.ngs.highlander.tools.ExomeBed;
 import be.uclouvain.ngs.highlander.tools.ExomeBed.Region;
+*/
 
 /**
  * @author Raphael Helaers
@@ -73,6 +74,7 @@ public class Version_17 extends Version {
 	 * @return
 	 * @throws Exception
 	 */
+	/*
 	private List<Analysis> getAvailableAnalyses() throws Exception {
 		List<Analysis> analyses = new ArrayList<Analysis>();
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT analysis FROM analyses ORDER BY ordering")) {
@@ -82,7 +84,8 @@ public class Version_17 extends Version {
 		}
 		return analyses;
 	}
-	
+	*/
+	/*
 	private VariantCaller getVariantCaller(Analysis analysis) {
 		VariantCaller vc = VariantCaller.GATK;
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT variant_caller FROM analyses WHERE analysis = '"+analysis+"'")) {
@@ -94,9 +97,11 @@ public class Version_17 extends Version {
 		}
 		return vc;
 	}
+	*/
 	
 	@Override
 	protected void makeUpdate() throws Exception {
+		/* Not compatible with version 18 new methods
 		boolean found = false;
 		try (Results res = DB.select(Schema.HIGHLANDER, "SHOW FUNCTION STATUS WHERE Name = 'levenshtein'")) {
 			if (res.next()) {
@@ -753,7 +758,7 @@ public class Version_17 extends Version {
 		for (Analysis analysis : getAvailableAnalyses()) {
 			if (!analysis.equals(firstAnalysis)) {
 				updateAndPrint(Schema.HIGHLANDER, 
-						"INSERT INTO " + analysis.getFromCoverageRegions()+" ("+Region.getInsertionColumnsString()+") SELECT "+Region.getInsertionColumnsString()+" FROM "+firstAnalysis.getFromCoverageRegions());
+						"INSERT INTO " + Table.getFrom(Suffix._coverage_regions, analysis)+" ("+Region.getInsertionColumnsString()+") SELECT "+Region.getInsertionColumnsString()+" FROM "+firstAnalysis.getFromCoverageRegions());
 			}
 		}
 
@@ -825,7 +830,7 @@ public class Version_17 extends Version {
 				Set<Field> fieldsToInclude = new HashSet<>();
 				for (Field field : Field.getAvailableFields(analysis, false)){
 					if ((
-							field.getTable(analysis).equals(analysis.getTableSampleAnnotations()) || 
+							field.getTable(analysis).equals(Table.get(Suffix._sample_annotations, analysis)) || 
 							field.getTable(analysis).equals(analysis.getTableStaticAnnotations()) || 
 							field.getTable(analysis).equals(analysis.getTableGeneAnnotations()) || 
 							field.getTable(analysis).equals(analysis.getTableCustomAnnotations())  
@@ -866,7 +871,7 @@ public class Version_17 extends Version {
 						//toConsole("extractFromSqlResultSet variant : " + variant.toString());
 						//toConsole("Field.getAvailableFields(analysis, false): " + Field.getAvailableFields(analysis, false));
 						variant.setRefAlt(false);
-						writerSample.write(variant.getInsertionString(Highlander.getDB().getDataSource(Schema.HIGHLANDER).getDBMS(), analysis.getTableSampleAnnotations()));											
+						writerSample.write(variant.getInsertionString(Highlander.getDB().getDataSource(Schema.HIGHLANDER).getDBMS(), Table.get(Suffix._sample_annotations, analysis)));											
 						writerCustom.write(variant.getInsertionString(Highlander.getDB().getDataSource(Schema.HIGHLANDER).getDBMS(), analysis.getTableCustomAnnotations()));
 						if (!uniqueVariants.contains(variant.toString())) {
 							uniqueVariants.add(variant.toString());
@@ -879,7 +884,7 @@ public class Version_17 extends Version {
 					}
 				}
 				toConsole(df2.format(System.currentTimeMillis()) + " - All variants processed, importing sample_annotations  - " + Tools.doubleToString((Tools.getUsedMemoryInMb()), 0, false) + " Mb / "+ (Tools.doubleToString((Runtime.getRuntime().maxMemory() / 1024 /1024), 0, false)) + " Mb of RAM used");
-				Highlander.getDB().insertFile(Schema.HIGHLANDER, analysis.getTableSampleAnnotations(), AnnotatedVariant.getInsertionColumnsString(analysis, analysis.getTableSampleAnnotations()), insertFileSample, false, Highlander.getParameters());
+				Highlander.getDB().insertFile(Schema.HIGHLANDER, Table.get(Suffix._sample_annotations, analysis), AnnotatedVariant.getInsertionColumnsString(analysis, Table.get(Suffix._sample_annotations, analysis)), insertFileSample, false, Highlander.getParameters());
 				toConsole(df2.format(System.currentTimeMillis()) + " - All variants processed, importing static_annotations  - " + Tools.doubleToString((Tools.getUsedMemoryInMb()), 0, false) + " Mb / "+ (Tools.doubleToString((Runtime.getRuntime().maxMemory() / 1024 /1024), 0, false)) + " Mb of RAM used");
 				Highlander.getDB().insertFile(Schema.HIGHLANDER, analysis.getTableStaticAnnotations(), AnnotatedVariant.getInsertionColumnsString(analysis, analysis.getTableStaticAnnotations()), insertFileStatic, false, Highlander.getParameters());
 				toConsole(df2.format(System.currentTimeMillis()) + " - All variants processed, importing gene_annotations  - " + Tools.doubleToString((Tools.getUsedMemoryInMb()), 0, false) + " Mb / "+ (Tools.doubleToString((Runtime.getRuntime().maxMemory() / 1024 /1024), 0, false)) + " Mb of RAM used");
@@ -926,7 +931,7 @@ public class Version_17 extends Version {
 			updateAndPrint(Schema.HIGHLANDER, "DROP TABLE IF EXISTS `"+analysis+"_machine_specific_errors`");
 			updateAndPrint(Schema.HIGHLANDER, "DROP TABLE IF EXISTS `"+analysis+"_gene_coverage`");
 		}
-
+		*/
 	}
 
 }

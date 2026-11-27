@@ -35,8 +35,8 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.OffsetDateTime;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.DBMS;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
@@ -53,7 +53,7 @@ public class Results implements AutoCloseable {
 		this.sqlStatement = sqlStatement;
 		try {
 			con = DB.getConnection(reference, schema);
-			if (hugeResultSetExpected && DB.getDBMS(schema) == DBMS.mysql){
+			if (hugeResultSetExpected && DB.getDBMS() == DBMS.mysql){
 				//Necessary to fetch row one by one and avoid storing the whole ResultSet in memory 
 				stm = con.createStatement(java.sql.ResultSet.TYPE_FORWARD_ONLY, java.sql.ResultSet.CONCUR_READ_ONLY);
 				stm.setFetchSize(Integer.MIN_VALUE);
@@ -131,6 +131,26 @@ public class Results implements AutoCloseable {
 		return res.wasNull();
 	}
 
+	/**
+	 * returns default value if value is null or column is not present in resultset
+	 * 
+	 * @param rs
+	 * @param columnLabel
+	 * @param defaultValue
+	 * @return
+	 */
+	@SuppressWarnings("unchecked")
+	public <T> T getOrDefault(String columnLabel, T defaultValue) {
+		try {
+			if (res.getObject(columnLabel) == null) {
+				return defaultValue;
+			}
+			return (T) res.getObject(columnLabel);
+		} catch (SQLException e) {
+			return defaultValue;
+		}
+	}
+
 	public String getString(int columnIndex) throws SQLException {
 		return res.getString(columnIndex);
 	}
@@ -179,6 +199,12 @@ public class Results implements AutoCloseable {
 		return res.getLong(columnLabel);
 	}
 	
+	/** Returns defaultValue if the column value is NULL. */
+	public long getLong(String columnLabel, long defaultValue) throws SQLException {
+		long value = res.getLong(columnLabel);
+		return res.wasNull() ? defaultValue : value;
+	}
+
 	public Blob getBlob(int columnIndex) throws SQLException {
 		return res.getBlob(columnIndex);
 	}

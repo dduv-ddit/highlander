@@ -29,28 +29,36 @@
 
 package be.uclouvain.ngs.highlander.UI.dialog;
 
-import javax.swing.JDialog;
-import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.awt.event.ItemEvent;
+import java.awt.event.ItemListener;
+import java.awt.event.WindowEvent;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
+import javax.swing.ButtonGroup;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JColorChooser;
-import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.JRadioButton;
-import javax.swing.ButtonGroup;
+import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingUtilities;
@@ -65,22 +73,11 @@ import be.uclouvain.ngs.highlander.UI.toolbar.HighlightingPanel;
 import be.uclouvain.ngs.highlander.administration.users.User.UserData;
 import be.uclouvain.ngs.highlander.database.Category;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.HighlightCriterion;
 import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter;
-import be.uclouvain.ngs.highlander.datatype.filter.Filter;
 import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter.ComparisonOperator;
-
-import java.awt.FlowLayout;
-import java.awt.event.ActionListener;
-import java.awt.event.ActionEvent;
-import java.awt.event.WindowEvent;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.awt.event.ItemListener;
-import java.awt.event.ItemEvent;
-
+import be.uclouvain.ngs.highlander.datatype.filter.Filter;
 import ca.odell.glazedlists.EventList;
 import ca.odell.glazedlists.GlazedLists;
 import ca.odell.glazedlists.matchers.TextMatcherEditor;
@@ -89,7 +86,7 @@ import ca.odell.glazedlists.swing.AutoCompleteSupport;
 public class CreateHighlightCriterion extends JDialog {
 	
 	private HighlightCriterion criterion = null;
-	private Analysis analysis;
+	private AnalysisFull analysis;
 	private HighlightingPanel highlighting;
 	private final VariantsTable variantsTable;
 	
@@ -126,7 +123,7 @@ public class CreateHighlightCriterion extends JDialog {
 
 	AutoCompleteSupport<Field> support;
 	
-	public CreateHighlightCriterion(Analysis analysis, HighlightingPanel highlightingPanel, HighlightCriterion highlighting) {
+	public CreateHighlightCriterion(AnalysisFull analysis, HighlightingPanel highlightingPanel, HighlightCriterion highlighting) {
 		this.analysis = analysis;
 		this.highlighting = highlightingPanel;
 		this.variantsTable = highlightingPanel.getVariantsTable();
@@ -136,7 +133,7 @@ public class CreateHighlightCriterion extends JDialog {
 		pack();		
 	}
 
-	public CreateHighlightCriterion(Analysis analysis, HighlightingPanel highlightingPanel) {
+	public CreateHighlightCriterion(AnalysisFull analysis, HighlightingPanel highlightingPanel) {
 		this(analysis, highlightingPanel, null);
 	}
 	

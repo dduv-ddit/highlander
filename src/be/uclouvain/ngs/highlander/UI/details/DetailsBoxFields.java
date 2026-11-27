@@ -36,11 +36,13 @@ import java.awt.Font;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import javax.swing.JLabel;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.border.LineBorder;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableColumn;
@@ -56,6 +58,8 @@ import be.uclouvain.ngs.highlander.database.Category;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 public class DetailsBoxFields extends DetailsBox {
@@ -74,8 +78,8 @@ public class DetailsBoxFields extends DetailsBox {
 	 * @param mainPanel
 	 * @param category
 	 */
-	public DetailsBoxFields(int variantId, DetailsPanel mainPanel, Category category){
-		this.variantSampleId = variantId;
+	public DetailsBoxFields(VariantIds variantIds, DetailsPanel mainPanel, Category category){
+		this.variantIds = variantIds;
 		this.mainPanel = mainPanel;
 		this.category = category;
 		boolean visible = mainPanel.isBoxVisible(getTitle());						
@@ -115,158 +119,85 @@ public class DetailsBoxFields extends DetailsBox {
 				}
 			}
 			if (fields.isEmpty()){
-				detailsPanel.removeAll();
-				detailsPanel.add(new JLabel("This category is empty (no field visible in this analysis has been assigned to it)"), BorderLayout.CENTER);
+				SwingUtilities.invokeAndWait(() -> {
+					detailsPanel.removeAll();
+					detailsPanel.add(new JLabel("This category is empty (no field visible in this analysis has been assigned to it)"), BorderLayout.CENTER);
+				});
 			}else if (!category.hasGenericDetailBox()){
 				//Use DetailsBoxPublicAnnotations and DetailsBoxPrivateAnnotations instead
-				detailsPanel.removeAll();
-				detailsPanel.add(new JLabel("Please use specialized detail box"), BorderLayout.CENTER);
+				SwingUtilities.invokeAndWait(() -> {
+					detailsPanel.removeAll();
+					detailsPanel.add(new JLabel("Please use specialized detail box"), BorderLayout.CENTER);
+				});
 			}else{
-				boolean includeStatic = false; 
-				boolean includeCustom = false; 
-				boolean includeGene = false; 
-				boolean includeProjects = false; 
-				boolean includePathologies = false; 
-				boolean includePopulations = false; 
-				boolean includeAlleleFrequencies = false;
-				boolean includeUserEvaluations = false;
-				boolean includeUserNumEvaluations = false;
-				boolean includeUserVariantsPublic = false;
-				boolean includeUserVariantsPrivate = false;
-				boolean includeUserGenesPublic = false;
-				boolean includeUserGenesPrivate = false;
-				boolean includeUserSamplesPublic = false;
-				boolean includeUserSamplesPrivate = false;
-				
-				boolean includeTableWithJoinON = false;
-				
-				for (Field field : fields){
-					if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableStaticAnnotations())){
-						includeStatic = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableCustomAnnotations())){
-						includeCustom = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableGeneAnnotations())){
-						includeGene = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableProjects())){
-						includeProjects = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTablePathologies())){
-						includeProjects = true;
-						includePathologies = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTablePopulations())){
-						includeProjects = true;
-						includePopulations = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableAlleleFrequencies())){
-						includeAlleleFrequencies = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsEvaluations())){
-						includeUserEvaluations = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsNumEvaluations())){
-						includeUserNumEvaluations = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsVariants())){
-						if (field.toString().equalsIgnoreCase("variant_comments_public")) {
-							includeUserVariantsPublic = true;
-						}else {
-							includeUserVariantsPrivate = true;
-						}
-						includeTableWithJoinON = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsGenes())){
-						if (field.toString().equalsIgnoreCase("gene_comments_public")) {
-							includeUserGenesPublic = true;
-						}else {
-							includeUserGenesPrivate = true;
-						}
-						includeTableWithJoinON = true;
-					}else if (field.getTable(analysis).equalsIgnoreCase(analysis.getTableUserAnnotationsSamples())){
-						if (field.toString().equalsIgnoreCase("sample_comments_public")) {
-							includeUserSamplesPublic = true;
-						}else {
-							includeUserSamplesPrivate = true;
-						}
-						includeTableWithJoinON = true;
-					}	
-				}
-
-				StringBuilder query = new StringBuilder();
-				query.append("SELECT ");
-				for (Field field : fields){
-					query.append(field.getQuerySelectName(analysis, includeTableWithJoinON) + ", ");
-				}
-				query.delete(query.length()-2, query.length());
-				query.append(" FROM "+analysis.getFromSampleAnnotations());		
-				if (includeStatic) query.append(analysis.getJoinStaticAnnotations());		
-				if (includeCustom) query.append(analysis.getJoinCustomAnnotations());		
-				if (includeGene) query.append(analysis.getJoinGeneAnnotations());		
-				if (includeProjects) query.append(analysis.getJoinProjects());		
-				if (includePathologies) query.append(analysis.getJoinPathologies());		
-				if (includePopulations) query.append(analysis.getJoinPopulations());		
-				if (includeAlleleFrequencies) query.append(analysis.getJoinAlleleFrequencies());		
-				if (includeUserEvaluations) query.append(analysis.getJoinUserAnnotationsEvaluations());		
-				if (includeUserNumEvaluations) query.append(analysis.getJoinUserAnnotationsNumEvaluations());		
-				if (includeUserVariantsPrivate) query.append(analysis.getJoinUserAnnotationsVariantsPrivate());		
-				if (includeUserVariantsPublic) query.append(analysis.getJoinUserAnnotationsVariantsPublic());		
-				if (includeUserGenesPrivate) query.append(analysis.getJoinUserAnnotationsGenesPrivate());		
-				if (includeUserGenesPublic) query.append(analysis.getJoinUserAnnotationsGenesPublic());		
-				if (includeUserSamplesPrivate) query.append(analysis.getJoinUserAnnotationsSamplesPrivate());		
-				if (includeUserSamplesPublic) query.append(analysis.getJoinUserAnnotationsSamplesPublic());		
-				query.append("WHERE variant_sample_id = " + variantSampleId);
-				try (Results res = DB.select(Schema.HIGHLANDER, query.toString())) {					
+				try (Results res = DB.select(Schema.HIGHLANDER, 
+						Table.selectFrom(fields, Stream.of(Field.variant_id, Field.gene_id, Field.project_id).toList(), analysis) 
+						+ "WHERE "+Field.variant_id.getQueryWhereName(analysis, false)+" = " + variantIds.variant_id()
+						+ " AND "+Field.gene_id.getQueryWhereName(analysis, false)+" = " + variantIds.gene_id()
+						+ " AND "+Field.project_id.getQueryWhereName(analysis, false)+" = " + variantIds.project_id()
+						)) {					
 					if (res.next()){
 						for (int i=0 ; i < fields.size() ; i++){
 							values.add(res.getObject(i+1));
 						}
-						final DetailsTableModel model = new DetailsTableModel(fields, values);
-						table = new JTable(model){
-							@Override
-							public String getToolTipText(MouseEvent e) {
-								String tip = null;
-								java.awt.Point p = e.getPoint();
-								int rowIndex = rowAtPoint(p);
-								int colIndex = columnAtPoint(p);
-								Object val = "";
-								if (colIndex == 0){
-									val = model.getRowDescription(rowIndex);
-								}else{
-									val = getValueAt(rowIndex, colIndex);
-									if (val != null) {
-										if (model.getRowField(rowIndex).getFieldClass() == Integer.class) val = Tools.intToString(Integer.parseInt(val.toString()));
-										else if (model.getRowField(rowIndex).getFieldClass() == Long.class) val = Tools.longToString(Long.parseLong(val.toString()));
+						SwingUtilities.invokeAndWait(() -> {
+							final DetailsTableModel model = new DetailsTableModel(fields, values);
+							table = new JTable(model){
+								@Override
+								public String getToolTipText(MouseEvent e) {
+									String tip = null;
+									java.awt.Point p = e.getPoint();
+									int rowIndex = rowAtPoint(p);
+									int colIndex = columnAtPoint(p);
+									Object val = "";
+									if (colIndex == 0){
+										val = model.getRowDescription(rowIndex);
+									}else{
+										val = getValueAt(rowIndex, colIndex);
+										if (val != null) {
+											if (model.getRowField(rowIndex).getFieldClass() == Integer.class) val = Tools.intToString(Integer.parseInt(val.toString()));
+											else if (model.getRowField(rowIndex).getFieldClass() == Long.class) val = Tools.longToString(Long.parseLong(val.toString()));
+										}
 									}
+									tip = (val != null) ? val.toString() : "";
+									return tip;
 								}
-								tip = (val != null) ? val.toString() : "";
-								return tip;
-							}
-						};
-						Highlander.getCellRenderer().registerTableForHighlighting(getTitle(), table);
-						table.setDefaultRenderer(String.class, new ColoredTableCellRenderer());	
-						table.setRowSelectionAllowed(true);
-						table.setColumnSelectionAllowed(true);			
-						table.setCellSelectionEnabled(true);
-						table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+							};
+							Highlander.getCellRenderer().registerTableForHighlighting(getTitle(), table);
+							table.setDefaultRenderer(String.class, new ColoredTableCellRenderer());	
+							table.setRowSelectionAllowed(true);
+							table.setColumnSelectionAllowed(true);			
+							table.setCellSelectionEnabled(true);
+							table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
 
-						//Fit the first (field) column size to the biggest cell, letting all remaining space to the second (data) column
-						if (table.getRowCount() > 0){
-							int maxWidth = 0;
-							for (int r = 0 ; r < table.getRowCount() ; r++){
-								JTextArea textArea = (JTextArea)(table.getCellRenderer(r, 0).getTableCellRendererComponent(table, table.getValueAt(r, 0),false, false, r, 0));
-								maxWidth = Math.max(maxWidth, new JLabel(textArea.getText()).getPreferredSize().width + 5);
+							//Fit the first (field) column size to the biggest cell, letting all remaining space to the second (data) column
+							if (table.getRowCount() > 0){
+								int maxWidth = 0;
+								for (int r = 0 ; r < table.getRowCount() ; r++){
+									JTextArea textArea = (JTextArea)(table.getCellRenderer(r, 0).getTableCellRendererComponent(table, table.getValueAt(r, 0),false, false, r, 0));
+									maxWidth = Math.max(maxWidth, new JLabel(textArea.getText()).getPreferredSize().width + 5);
+								}
+								TableColumn tc = table.getColumnModel().getColumn(0);
+								tc.setPreferredWidth(maxWidth);
+								tc.setMaxWidth(maxWidth);
 							}
-							TableColumn tc = table.getColumnModel().getColumn(0);
-							tc.setPreferredWidth(maxWidth);
-							tc.setMaxWidth(maxWidth);
-						}
 
-						detailsPanel.removeAll();
-						detailsPanel.add(table, BorderLayout.CENTER);
+							detailsPanel.removeAll();
+							detailsPanel.add(table, BorderLayout.CENTER);
+						});
 					}else{
-						System.err.println("Variant '"+variantSampleId+"' not found in the database, can't show detailled information");
+						System.err.println("Variant '"+variantIds+"' not found in the database, can't show detailled information");
 					}
 				}
 			}
 		}catch (Exception ex){
 			Tools.exception(ex);
-			detailsPanel.removeAll();
-			detailsPanel.add(Tools.getMessage("Cannot create panel", ex), BorderLayout.CENTER);
+			SwingUtilities.invokeLater(() -> {
+				detailsPanel.removeAll();
+				detailsPanel.add(Tools.getMessage("Cannot create panel", ex), BorderLayout.CENTER);
+			});
 		}
-		detailsPanel.revalidate();
+		SwingUtilities.invokeLater(detailsPanel::revalidate);
 		detailsLoaded = true;
 	}
 

@@ -63,6 +63,9 @@ import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 /**
@@ -87,8 +90,8 @@ public class DetailsBoxAlleleFrequencyTable extends DetailsBox {
 	private Map<String,String> pathologyDescriptons = new TreeMap<>();
 	private Map<Filter, Map<String,Integer>> pathologyAlleleNumber = new TreeMap<>();
 
-	public DetailsBoxAlleleFrequencyTable(int variantId, DetailsPanel mainPanel){
-		this.variantSampleId = variantId;
+	public DetailsBoxAlleleFrequencyTable(VariantIds variantIds, DetailsPanel mainPanel){
+		this.variantIds = variantIds;
 		this.mainPanel = mainPanel;
 		boolean visible = mainPanel.isBoxVisible(getTitle());				
 		initCommonUI(visible);
@@ -106,7 +109,7 @@ public class DetailsBoxAlleleFrequencyTable extends DetailsBox {
 
 	@Override
 	public Palette getColor() {
-		return Field.gnomad_wgs_af.getCategory().getColor();
+		return Field.gnomadg_af.getCategory().getColor();
 	}
 
 	@Override
@@ -129,14 +132,20 @@ public class DetailsBoxAlleleFrequencyTable extends DetailsBox {
 			for (Filter filter : Filter.values()) {
 				pathologyAlleleNumber.put(filter, new HashMap<>());
 				try (Results res = DB.select(Schema.HIGHLANDER, 
-						"SELECT individual, count(*) as ct, MIN(pathology) as pathology "
-						+ "FROM projects JOIN projects_analyses USING (project_id) JOIN pathologies USING (pathology_id) "
-						+ "WHERE analysis = '"+analysis+"' "
-						+ ((filter == Filter.All) ? "" : "AND sample_type = '"+filter+"' ")
-						+ "GROUP BY individual"
+						"SELECT "
+								+ Field.individual.getQuerySelectName(analysis, false)+", "
+								+ "count(*) as ct, "
+								+ "MIN("+Field.pathology.getQuerySelectName(analysis, false)+") as pathology "
+								+ Table.from(Suffix.projects, analysis)
+								+ Table.join(Suffix.projects_info, analysis)
+								+ Table.join(Suffix.projects_analyses, analysis)
+								+ Table.join(Suffix.pathologies)
+								+ "WHERE "+Field.analysis.getQueryWhereName(analysis, false)+" = '"+analysis+"' "
+								+ ((filter == Filter.All) ? "" : "AND "+Field.sample_type.getQueryWhereName(analysis, false)+" = '"+filter+"' ")
+								+ "GROUP BY "+Field.individual.getQueryWhereName(analysis, false)
 						)) {
 					while (res.next()){
-						String pathology = res.getString("pathology");
+						String pathology = res.getString(Field.pathology.getName());
 						if (!pathologyAlleleNumber.get(filter).containsKey(pathology)) {
 							pathologyAlleleNumber.get(filter).put(pathology, 0);
 						}
@@ -149,20 +158,22 @@ public class DetailsBoxAlleleFrequencyTable extends DetailsBox {
 					String query = 
 							(all) ?
 									"SELECT "
-									+ Field.pathology.getQuerySelectName(analysis, false)+", "+Field.pathology_description.getQuerySelectName(analysis, false)+", "
+									+ Field.pathology.getQuerySelectName(analysis, false)+", "
+									+Field.pathology_description.getQuerySelectName(analysis, false)+", "
 									+ prefix+"_ac, "+prefix+"_an, "+prefix+"_af, "+prefix+"_het, "+prefix+"_hom "
-									+	"FROM " + analysis.getFromSampleAnnotations()
-									+ "FULL JOIN `pathologies` "
-									+ "LEFT JOIN `"+analysis.getTableAlleleFrequenciesPerPathology()+"` USING (`pos`,`alternative`,`reference`,`chr`,`length`,`pathology_id`) "
-									+ "WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" = " + variantSampleId
+									+	Table.from(Suffix._variants, analysis)
+									+ "FULL JOIN " + Table.quoted(Suffix.pathologies)
+									+ "LEFT JOIN "+Table.quoted(Suffix._allele_frequencies_per_pathology, analysis)+" USING (`"+Field.variant_id+"`,`"+Field.pathology_id+"`) "
+									+ "WHERE "+Field.variant_id.getQueryWhereName(analysis, false)+" = " + variantIds.variant_id()
 									:
 										"SELECT "
-										+ Field.pathology.getQuerySelectName(analysis, false)+", "+Field.pathology_description.getQuerySelectName(analysis, false)+", "
+										+ Field.pathology.getQuerySelectName(analysis, false)+", "
+										+ Field.pathology_description.getQuerySelectName(analysis, false)+", "
 										+ prefix+"_ac, "+prefix+"_an, "+prefix+"_af, "+prefix+"_het, "+prefix+"_hom "
-										+	"FROM " + analysis.getFromSampleAnnotations()
-										+ analysis.getJoinAlleleFrequenciesPerPathology(false)
-										+ analysis.getJoinPathologies()
-										+ "WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" = " + variantSampleId;
+										+	Table.from(Suffix._variants, analysis)
+										+ Table.join(Suffix._allele_frequencies_per_pathology, analysis, false)
+										+ Table.join(Suffix.pathologies)
+										+ "WHERE "+Field.variant_id.getQueryWhereName(analysis, false)+" = " + variantIds.variant_id();
 					try (Results res = DB.select(Schema.HIGHLANDER,	query)) {
 						while (res.next()){
 							String val_pathology = res.getString(Field.pathology.getName());
@@ -191,9 +202,9 @@ public class DetailsBoxAlleleFrequencyTable extends DetailsBox {
 					try (Results res = DB.select(Schema.HIGHLANDER, 
 							"SELECT "
 									+ prefix+"_ac, "+prefix+"_an, "+prefix+"_af, "+prefix+"_het, "+prefix+"_hom "
-									+	"FROM " + analysis.getFromSampleAnnotations()
-									+ analysis.getJoinAlleleFrequencies()
-									+ "WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" = " + variantSampleId
+									+	Table.from(Suffix._variants, analysis)
+									+ Table.join(Suffix._allele_frequencies, analysis)
+									+ "WHERE "+Field.variant_id.getQueryWhereName(analysis, false)+" = " + variantIds.variant_id()
 							)) {
 						String[] total = new String[6];
 						if (res.next()){

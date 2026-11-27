@@ -65,15 +65,18 @@ import javax.swing.border.BevelBorder;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.administration.users.User.Settings;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 
 public abstract class DetailsBox extends JPanel implements Transferable, DragSourceListener, DragGestureListener, DropTargetListener, Comparable<DetailsBox> {
 
+	private static final DataFlavor detailsBoxFlavor = new DataFlavor(String.class, "DetailsBox");
+	
 	protected HighlanderDatabase DB = Highlander.getDB();
-	protected int variantSampleId;
+	protected VariantIds variantIds;
 	
 	private DragSource source;
   private TransferHandler transfertHandler;
@@ -144,12 +147,12 @@ public abstract class DetailsBox extends JPanel implements Transferable, DragSou
  
 	@Override
 	public DataFlavor[] getTransferDataFlavors() {
-		return new DataFlavor[]{new DataFlavor(String.class, "DetailsBox")};
+		return new DataFlavor[]{detailsBoxFlavor};
 	}
 
 	@Override
 	public boolean isDataFlavorSupported(DataFlavor flavor) {
-		return true;
+		return detailsBoxFlavor.equals(flavor);
 	}
 
 	@Override
@@ -190,6 +193,7 @@ public abstract class DetailsBox extends JPanel implements Transferable, DragSou
 	@Override
 	public void drop(DropTargetDropEvent dtde) {
 		try {
+			dtde.acceptDrop(DnDConstants.ACTION_MOVE);
 			Point loc = dtde.getLocation(); 
 			Transferable t = dtde.getTransferable();
 			DataFlavor[] d = t.getTransferDataFlavors();
@@ -207,7 +211,7 @@ public abstract class DetailsBox extends JPanel implements Transferable, DragSou
 
 		@Override
 		public boolean canImport(JComponent c, DataFlavor[] f){
-			DataFlavor temp = new DataFlavor(String.class, "DetailsBox");
+			DataFlavor temp = detailsBoxFlavor;
 			for(DataFlavor d:f){
 				if(d.equals(temp))
 					return true;
@@ -218,7 +222,7 @@ public abstract class DetailsBox extends JPanel implements Transferable, DragSou
 
 		public boolean importData(JComponent comp, Transferable t, Point p){
 			try {
-				String boxTitle = (String)t.getTransferData(new DataFlavor(String.class, "DetailsBox"));
+				String boxTitle = (String)t.getTransferData(detailsBoxFlavor);
 				SwingUtilities.convertPointToScreen(p, comp);
 				return getDetailsPanel().moveDetailsBox(boxTitle, p);
 			} catch (UnsupportedFlavorException ex) {
@@ -231,8 +235,8 @@ public abstract class DetailsBox extends JPanel implements Transferable, DragSou
 
 	}
 
-	public int getVariantId(){
-		return variantSampleId;
+	public VariantIds getVariantIds(){
+		return variantIds;
 	}
 	
 	public abstract DetailsPanel getDetailsPanel();

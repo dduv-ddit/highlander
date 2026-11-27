@@ -48,8 +48,11 @@ import be.uclouvain.ngs.highlander.UI.misc.WrapLayout;
 import be.uclouvain.ngs.highlander.administration.UI.AdministrationTableModel;
 import be.uclouvain.ngs.highlander.administration.UI.ManagerPanel;
 import be.uclouvain.ngs.highlander.administration.UI.ProjectManager;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 
 /**
 * @author Raphael Helaers
@@ -168,11 +171,11 @@ public class PopulationsPanel extends ManagerPanel {
 			}
 			Object[][] data;
 			List<Object[]> arrayList = new ArrayList<Object[]>();
-			try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * FROM populations ORDER BY population")) {
+			try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * "+Table.from(Suffix.populations)+" ORDER BY "+Field.population)) {
 				while(res.next()){
 					Object[] array = new Object[headers.length];
-					array[0] = res.getObject("population_id");
-					array[1] = res.getObject("population");
+					array[0] = res.getObject(Field.population_id.getName());
+					array[1] = res.getObject(Field.population.getName());
 					array[2] = res.getObject("population_description");
 					arrayList.add(array);
 				}
@@ -185,7 +188,11 @@ public class PopulationsPanel extends ManagerPanel {
 			}
 			for (int i=3 ; i < headers.length ; i++){
 				try (Results res = DB.select(Schema.HIGHLANDER, 
-						"SELECT population_id, COUNT(*) FROM projects JOIN projects_analyses USING (project_id) JOIN populations USING (population_id) WHERE analysis = '"+headers[i]+"' GROUP BY population_id")) {
+						"SELECT "+Field.population_id+", COUNT(*) "
+								+Table.from(Suffix.projects)
+								+Table.join(Suffix.projects_analyses)
+								+Table.join(Suffix.populations)
+								+"WHERE "+Field.analysis+" = '"+headers[i]+"' GROUP BY "+Field.population_id)) {
 					while(res.next()){
 						int population_id = res.getInt(1);
 						for (int j=0 ; j < data.length ; j++){
@@ -374,7 +381,7 @@ public class PopulationsPanel extends ManagerPanel {
 				if (res == JOptionPane.YES_OPTION){
 					ProjectManager.toConsole("-----------------------------------------------------");
 					ProjectManager.toConsole("Deleting population " + population);
-					DB.update(Schema.HIGHLANDER, "DELETE FROM populations WHERE population_id = "+populationId);
+					DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.populations)+" WHERE population_id = "+populationId);
 					SwingUtilities.invokeLater(new Runnable() {
 						@Override
 						public void run() {

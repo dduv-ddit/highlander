@@ -42,7 +42,6 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -52,6 +51,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import javax.swing.ImageIcon;
 import javax.swing.JFrame;
@@ -77,7 +77,11 @@ import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.FiltersTemplate;
 import be.uclouvain.ngs.highlander.datatype.HPOTerm;
 import be.uclouvain.ngs.highlander.datatype.HeatMapCriterion;
@@ -276,20 +280,18 @@ public class User implements Comparable<User> {
 		return username.compareTo(a.username);
 	} 
 
-	public boolean hasPermissionToModify(Analysis analysis, Set<Integer> variantIds) throws Exception {
+	public boolean hasPermissionToModify(AnalysisFull analysis, List<VariantIds> variantIds) throws Exception {
 		if (isAdmin()) return true;
-		Set<Integer> idsToTest = new HashSet<>(variantIds);
+		Set<Integer> idsToTest = variantIds.stream().map(VariantIds::project_id).collect(Collectors.toSet());
 		if (!idsToTest.isEmpty()){
 			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT `variant_sample_id` "
-							+ "FROM "+analysis.getFromSampleAnnotations()
-							+ analysis.getJoinProjects()
-							+ "JOIN `projects_users` USING (`project_id`) "
-							+ "WHERE `variant_sample_id` IN ("+HighlanderDatabase.makeSqlList(variantIds, Integer.class)+") "
-							+ "AND `username` = '"+username+"'"
+					"SELECT `"+Field.project_id+"` "
+							+ Table.from(Suffix.projects_users)
+							+ "WHERE `"+Field.project_id+"` IN ("+HighlanderDatabase.makeSqlList(idsToTest, Integer.class)+") "
+							+ "AND `"+Field.username+"` = '"+username+"'"
 					)) {
 				while (res.next()){
-					idsToTest.remove(res.getInt("variant_sample_id"));
+					idsToTest.remove(res.getInt(Field.project_id.getName()));
 				}
 			}
 		}
@@ -317,10 +319,10 @@ public class User implements Comparable<User> {
 
 	public void deleteFolder(String key, UserData userData, String category) throws Exception {
 		if (category != null){
-			DB.update(Schema.HIGHLANDER, "DELETE FROM `users_data` WHERE `username` = '"+DB.format(Schema.HIGHLANDER, username)+"' " +
+			DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.users_data)+" WHERE `username` = '"+DB.format(Schema.HIGHLANDER, username)+"' " +
 					"AND `type` = '"+DB.format(Schema.HIGHLANDER, UserData.FOLDER.toString())+"' AND `key` = '"+DB.format(Schema.HIGHLANDER, key)+"' AND `value` = '"+DB.format(Schema.HIGHLANDER, userData.toString())+"' AND `analysis` = '"+DB.format(Schema.HIGHLANDER, category)+"' ");
 		}else{
-			DB.update(Schema.HIGHLANDER, "DELETE FROM `users_data` WHERE `username` = '"+DB.format(Schema.HIGHLANDER, username)+"' " +
+			DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.users_data)+" WHERE `username` = '"+DB.format(Schema.HIGHLANDER, username)+"' " +
 					"AND `type` = '"+DB.format(Schema.HIGHLANDER, UserData.FOLDER.toString())+"' AND `key` = '"+DB.format(Schema.HIGHLANDER, key)+"' AND `value` = '"+DB.format(Schema.HIGHLANDER, userData.toString())+"'");			
 		}
 	}
@@ -526,17 +528,17 @@ public class User implements Comparable<User> {
 	}
 
 	public void deleteData(UserData userData, String listName) throws Exception {
-		DB.update(Schema.HIGHLANDER, "DELETE FROM `users_data` WHERE `username` = '"+DB.format(Schema.HIGHLANDER, username)+"' " +
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.users_data)+" WHERE `username` = '"+DB.format(Schema.HIGHLANDER, username)+"' " +
 				"AND `type` = '"+DB.format(Schema.HIGHLANDER, userData.toString())+"' AND `key` = '"+DB.format(Schema.HIGHLANDER, listName)+"'");
 	}
 
 	public void deleteData(UserData userData, String category, String listName) throws Exception {
-		DB.update(Schema.HIGHLANDER, "DELETE FROM `users_data` WHERE `username` = '"+DB.format(Schema.HIGHLANDER, username)+"' " +
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.users_data)+" WHERE `username` = '"+DB.format(Schema.HIGHLANDER, username)+"' " +
 				"AND `type` = '"+DB.format(Schema.HIGHLANDER, userData.toString())+"' AND `analysis` = '"+DB.format(Schema.HIGHLANDER, category)+"' AND `key` = '"+DB.format(Schema.HIGHLANDER, listName)+"'");
 	}
 
 	public static void deleteDefaultSetting(String category, Settings setting) throws Exception {
-		DB.update(Schema.HIGHLANDER, "DELETE FROM `users_data` WHERE `username` = 'default' " +
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.users_data)+" WHERE `username` = 'default' " +
 				"AND `type` = '"+DB.format(Schema.HIGHLANDER, UserData.SETTINGS.toString())
 				+"' AND `analysis` = '"+DB.format(Schema.HIGHLANDER, category)
 				+"' AND INSTR(`key`,'"+DB.format(Schema.HIGHLANDER, setting.toString())+"') > 0");
@@ -1082,7 +1084,7 @@ public class User implements Comparable<User> {
 		}
 	}
 
-	public FiltersTemplate loadFiltersTemplate(Analysis analysis, String templateName) throws Exception {
+	public FiltersTemplate loadFiltersTemplate(AnalysisFull analysis, String templateName) throws Exception {
 		FiltersTemplate template = new FiltersTemplate(analysis, templateName);
 		List<String> saveStrings = new ArrayList<String>();
 		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT `value` FROM `users_data` " +
@@ -1279,9 +1281,9 @@ public class User implements Comparable<User> {
 	}
 
 	public void delete() throws Exception {
-		DB.update(Schema.HIGHLANDER, "DELETE FROM `users` WHERE `username` = '"+DB.format(Schema.HIGHLANDER, getUsername())+"'");
-		DB.update(Schema.HIGHLANDER, "DELETE FROM `users_data` WHERE `username` = '"+DB.format(Schema.HIGHLANDER, getUsername())+"'");
-		DB.update(Schema.HIGHLANDER, "DELETE FROM `projects_users` WHERE `username` = '"+DB.format(Schema.HIGHLANDER, getUsername())+"'");
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.users)+" WHERE `username` = '"+DB.format(Schema.HIGHLANDER, getUsername())+"'");
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.users_data)+" WHERE `username` = '"+DB.format(Schema.HIGHLANDER, getUsername())+"'");
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects_users)+" WHERE `username` = '"+DB.format(Schema.HIGHLANDER, getUsername())+"'");
 	}
 
 	public String resetPassword() throws Exception {

@@ -71,6 +71,8 @@ import be.uclouvain.ngs.highlander.administration.users.User.UserData;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 
 public class AskListOfPossibleValuesDialog extends JDialog {
 	private Set<String> values;
@@ -299,7 +301,7 @@ public class AskListOfPossibleValuesDialog extends JDialog {
 					waitingPanel.start();
 				}
 			});
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` FROM " + Highlander.getCurrentAnalysis().getFromPossibleValues() + "WHERE `field` = '"+field.getName()+"' ORDER BY `value`")) {				
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` " + Table.from(Suffix._possible_values, Highlander.getCurrentAnalysis()) + "WHERE `"+Field.field+"` = '"+field.getName()+"' ORDER BY `value`")) {				
 				while (res.next()){
 					if (res.getString(1) != null){
 						values.add(res.getString(1));

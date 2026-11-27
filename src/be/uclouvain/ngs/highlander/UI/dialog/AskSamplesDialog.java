@@ -74,7 +74,8 @@ import be.uclouvain.ngs.highlander.administration.users.User.UserData;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 public class AskSamplesDialog extends JDialog {
@@ -337,14 +338,14 @@ public class AskSamplesDialog extends JDialog {
 		setGlassPane(waitingPanel);
 	}	
 
-	public static Set<String> getAvailableSamples(Analysis analysis, String filter){
+	public static Set<String> getAvailableSamples(AnalysisFull analysis, String filter){
 		Set<String> availablePatients = new TreeSet<String>();
 		try{
 			String query;
 			if (filter == null){
-				query = "SELECT `value` FROM "+analysis.getFromPossibleValues()+" WHERE `field` = 'sample' ORDER BY `value`";
+				query = "SELECT `value` "+Table.from(Suffix._possible_values, analysis)+" WHERE `"+Field.field+"` = '"+Field.sample+"' ORDER BY `value`";
 			}else{
-				query = "SELECT `value` FROM "+analysis.getFromPossibleValues()+" WHERE `field` = 'sample' AND INSTR(`value`,'"+filter+"') > 0 ORDER BY `value`";
+				query = "SELECT `value` "+Table.from(Suffix._possible_values, analysis)+" WHERE `"+Field.field+"` = '"+Field.sample+"' AND INSTR(`value`,'"+filter+"') > 0 ORDER BY `value`";
 			}
 			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, query)) {
 				while (res.next()){

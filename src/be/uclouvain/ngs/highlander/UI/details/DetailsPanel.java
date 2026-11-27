@@ -79,6 +79,7 @@ import be.uclouvain.ngs.highlander.administration.users.User.UserData;
 import be.uclouvain.ngs.highlander.database.Category;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.Field.Tag;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import ca.odell.glazedlists.EventList;
 import ca.odell.glazedlists.GlazedLists;
 import ca.odell.glazedlists.matchers.TextMatcherEditor;
@@ -187,7 +188,7 @@ public class DetailsPanel extends JScrollPane implements DropTargetListener {
 		return true;
 	}
 
-	public void setSelection(final int variantId, final VariantsTable table){
+	public void setSelection(final VariantIds variantIds, final VariantsTable table){
 		new Thread(new Runnable(){
 			@Override
 			public void run(){
@@ -201,28 +202,27 @@ public class DetailsPanel extends JScrollPane implements DropTargetListener {
 					}
 					DetailsBox[] knownOrder = new DetailsBox[userSettingsPosition.size()];
 					List<DetailsBox> unknownOrder = new ArrayList<DetailsBox>();
-					addBox(new DetailsBoxAlignment(variantId, DetailsPanel.this), knownOrder, unknownOrder);
-					addBox(new DetailsBoxBamOut(variantId, DetailsPanel.this), knownOrder, unknownOrder);
-					addBox(new DetailsBoxExternalLinks(table.getSelectedVariantsId(), DetailsPanel.this), knownOrder, unknownOrder);
-					addBox(new DetailsBoxEvaluationAnnotations(table.getSelectedVariantsId(), DetailsPanel.this, table), knownOrder, unknownOrder);
-					addBox(new DetailsBoxPrivateAnnotations(table.getSelectedVariantsId(), DetailsPanel.this, table), knownOrder, unknownOrder);
-					addBox(new DetailsBoxPublicAnnotations(variantId, DetailsPanel.this, table), knownOrder, unknownOrder);
-					addBox(new DetailsBoxOtherEvaluations(variantId, DetailsPanel.this, false), knownOrder, unknownOrder);					
-					addBox(new DetailsBoxOtherEvaluations(variantId, DetailsPanel.this, true), knownOrder, unknownOrder);		
-					addBox(new DetailsBoxAlleleFrequencyTable(variantId, DetailsPanel.this), knownOrder, unknownOrder);
-					addBox(new DetailsBoxAlleleFrequencyDetailled(variantId, DetailsPanel.this), knownOrder, unknownOrder);
-					addBox(new DetailsBoxSpiderChart(table.getSelectedVariantsId(), DetailsPanel.this, Tag.IMPACT_RANKSCORE), knownOrder, unknownOrder);
-					addBox(new DetailsBoxSpiderChart(table.getSelectedVariantsId(), DetailsPanel.this, Tag.CONSERVATION_RANKSCORE), knownOrder, unknownOrder);
+					addBox(new DetailsBoxAlignment(variantIds, DetailsPanel.this), knownOrder, unknownOrder);
+					addBox(new DetailsBoxBamOut(variantIds, DetailsPanel.this), knownOrder, unknownOrder);
+					addBox(new DetailsBoxExternalLinks(table.getSelectedVariantsIds(), DetailsPanel.this), knownOrder, unknownOrder);
+					addBox(new DetailsBoxEvaluationAnnotations(table.getSelectedVariantsIds(), DetailsPanel.this, table), knownOrder, unknownOrder);
+					addBox(new DetailsBoxPrivateAnnotations(table.getSelectedVariantsIds(), DetailsPanel.this, table), knownOrder, unknownOrder);
+					addBox(new DetailsBoxPublicAnnotations(variantIds, DetailsPanel.this, table), knownOrder, unknownOrder);
+					addBox(new DetailsBoxOtherEvaluations(variantIds, DetailsPanel.this, false), knownOrder, unknownOrder);					
+					addBox(new DetailsBoxOtherEvaluations(variantIds, DetailsPanel.this, true), knownOrder, unknownOrder);		
+					addBox(new DetailsBoxAlleleFrequencyTable(variantIds, DetailsPanel.this), knownOrder, unknownOrder);
+					addBox(new DetailsBoxAlleleFrequencyDetailled(variantIds, DetailsPanel.this), knownOrder, unknownOrder);
+					addBox(new DetailsBoxSpiderChart(table.getSelectedVariantsIds(), DetailsPanel.this, Tag.IMPACT_RANKSCORE), knownOrder, unknownOrder);
+					addBox(new DetailsBoxSpiderChart(table.getSelectedVariantsIds(), DetailsPanel.this, Tag.CONSERVATION_RANKSCORE), knownOrder, unknownOrder);
 					for (Category category : Category.getAvailableCategories()){
 						if (category.hasGenericDetailBox()){
-							DetailsBox box = new DetailsBoxFields(variantId, DetailsPanel.this, category);
+							DetailsBox box = new DetailsBoxFields(variantIds, DetailsPanel.this, category);
 							addBox(box, knownOrder, unknownOrder);
 						}
 					}
-					addBox(new DetailsBoxVariantInFamily(variantId, DetailsPanel.this), knownOrder, unknownOrder);
-					addBox(new DetailsBoxOtherTranscriptPrediction(variantId, DetailsPanel.this), knownOrder, unknownOrder);
-					addBox(new DetailsBoxCoverage(variantId, DetailsPanel.this), knownOrder, unknownOrder);
-					addBox(new DetailsBoxRun(variantId, DetailsPanel.this), knownOrder, unknownOrder);
+					addBox(new DetailsBoxVariantInFamily(variantIds, DetailsPanel.this), knownOrder, unknownOrder);
+					addBox(new DetailsBoxCoverage(variantIds, DetailsPanel.this), knownOrder, unknownOrder);
+					addBox(new DetailsBoxRun(variantIds, DetailsPanel.this), knownOrder, unknownOrder);
 					detailsBoxes = new ArrayList<DetailsBox>();
 					for (DetailsBox box : knownOrder){
 						if (box != null) detailsBoxes.add(box);
@@ -369,7 +369,7 @@ public class DetailsPanel extends JScrollPane implements DropTargetListener {
 										Field field = (Field)comboBox_field.getSelectedItem();
 										variantsTable.scrollToColumn(field);
 										for (DetailsBox b : detailsBoxes) {
-											if (field.getTableSuffix().startsWith("_user_annotations")) {
+											if (field.getTableSuffix().toString().contains("_user_annotations")) {
 												if (field.getName().contains("public")) {
 													if (b instanceof DetailsBoxPublicAnnotations) {
 														SwingUtilities.invokeLater(new Runnable() {

@@ -50,6 +50,7 @@ import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.VariantResults;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 
 public abstract class MagicFilter extends Filter {
 
@@ -184,21 +185,21 @@ public abstract class MagicFilter extends Filter {
 	@Override
 	protected List<Field> getQueryWhereFields() throws Exception {
 		List<Field> list = new ArrayList<Field>();
-		list.add(Field.variant_sample_id);
+		list.add(Field.variant_id);
+		list.add(Field.gene_id);
+		list.add(Field.project_id);
 		return list;
 	}
 
 	@Override
 	protected String getQueryWhereClause(boolean includeTableWithJoinON) throws Exception {		
-		Map<Integer,String> resultIds = getResultIds(getAllSamples());
-		if (resultIds.isEmpty()) return (Field.variant_sample_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false) + " IS NULL");
-		return (Field.variant_sample_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false) + " IN ("+HighlanderDatabase.makeSqlList(resultIds.keySet(), Integer.class)+")");
+		Set<VariantIds> resultIds = getResultIds(getAllSamples());
+		return HighlanderDatabase.makeVariantIdsWhereClause(Highlander.getCurrentAnalysis(), includeTableWithJoinON, resultIds);
 	}
 
 	@Override
 	protected VariantResults extractResults(Results res, List<Field> headers, String progressTxt, boolean indeterminateProgress) throws Exception {		
-		Map<Integer, Object[]> dataMap = new LinkedHashMap<Integer, Object[]>();
-		Map<Integer, String> variants = new LinkedHashMap<Integer, String>();
+		Map<VariantIds, Object[]> dataMap = new LinkedHashMap<VariantIds, Object[]>();
 		int resCount=0;
 		while (res.next() && !Highlander.waitingPanel.isCancelled()){
 			if (indeterminateProgress){
@@ -219,19 +220,20 @@ public abstract class MagicFilter extends Filter {
 				}
 				col++;
 			}
-			int id = res.getInt("variant_sample_id");
-			String variant = 	res.getString("chr") + "-" +
-					res.getString("pos") + "-" +
-					res.getString("length") + "-" + 
-					res.getString("reference") + "-" + 
-					res.getString("alternative");
-			dataMap.put(id, rowData);
-			variants.put(id, variant);
+			VariantIds variantIds = new VariantIds(
+					res.getLong(Field.variant_gene_project_id.getName(), -1), 
+					res.getLong(Field.variant_gene_id.getName()), 
+					res.getLong(Field.variant_project_id.getName()), 
+					res.getLong(Field.variant_id.getName()), 
+					res.getInt(Field.gene_id.getName()), 
+					res.getInt(Field.project_id.getName())
+					);
+			dataMap.put(variantIds, rowData);
 		}
 		if (Highlander.waitingPanel.isCancelled()) {
 			throw new CancelException();
 		}
-		return new VariantResults(headers, dataMap, variants);
+		return new VariantResults(headers, dataMap);
 	}
 
 }

@@ -41,6 +41,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -58,9 +59,12 @@ import be.uclouvain.ngs.highlander.UI.misc.SearchField;
 import be.uclouvain.ngs.highlander.administration.UI.ManagerPanel;
 import be.uclouvain.ngs.highlander.administration.UI.ProjectManager;
 import be.uclouvain.ngs.highlander.administration.users.User;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import ca.odell.glazedlists.matchers.TextMatcherEditor;
 import ca.odell.glazedlists.swing.AutoCompleteSupport;
 
@@ -347,7 +351,7 @@ public class UserPermissionsPanel extends ManagerPanel {
 			while (res.next()){
 				projectIds.add(res.getInt(1));
 			}
-			DB.update(Schema.HIGHLANDER, "DELETE FROM projects_users WHERE username = '"+selectedUser.getUsername()+"' AND project_id IN ("+HighlanderDatabase.makeSqlList(projectIds, Integer.class)+")");
+			DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects_users)+" WHERE username = '"+selectedUser.getUsername()+"' AND project_id IN ("+HighlanderDatabase.makeSqlList(projectIds, Integer.class)+")");
 		}catch(Exception ex){
 			ProjectManager.toConsole(ex);
 		}
@@ -361,12 +365,12 @@ public class UserPermissionsPanel extends ManagerPanel {
 		for (int row : tableNoPermission.getSelectedRows()){
 			samples.add(tableNoPermission.getValueAt(row, 0).toString());
 		}
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT project_id FROM projects WHERE sample IN ("+HighlanderDatabase.makeSqlList(samples, String.class)+")")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, Table.selectFrom(Stream.of(Field.project_id), Stream.of(Field.sample), null)+"WHERE "+Field.sample+" IN ("+HighlanderDatabase.makeSqlList(samples, String.class)+")")) {
 			while (res.next()){
 				projectIds.add(res.getInt(1));
 			}
 			for (int id : projectIds){
-				DB.insert(Schema.HIGHLANDER, "INSERT IGNORE INTO projects_users VALUES("+id+",'"+selectedUser.getUsername()+"')");
+				DB.insert(Schema.HIGHLANDER, "INSERT IGNORE INTO "+Table.quoted(Suffix.projects_analyses)+" VALUES("+id+",'"+selectedUser.getUsername()+"')");
 			}
 		}catch(Exception ex){
 			ProjectManager.toConsole(ex);

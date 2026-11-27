@@ -77,8 +77,11 @@ import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.dialog.ProfileTree.Action;
 import be.uclouvain.ngs.highlander.administration.users.User;
 import be.uclouvain.ngs.highlander.administration.users.User.UserData;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.FiltersTemplate;
 import be.uclouvain.ngs.highlander.datatype.filter.ComboFilter;
 import be.uclouvain.ngs.highlander.datatype.filter.Filter;
@@ -111,7 +114,7 @@ public class UseTemplate extends JDialog {
 		setSize(new Dimension((int)(screenSize.width/1.3),(int)(screenSize.height/1.3)));
 
 		List<String> listap = new ArrayList<String>(); 
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` FROM "+template.getAnalysis().getFromPossibleValues()+" WHERE `field` = 'sample' ORDER BY `value`")) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` "+Table.from(Suffix._possible_values, template.getAnalysis())+" WHERE `"+Field.field+"` = '"+Field.sample+"' ORDER BY `value`")) {
 			while (res.next()){
 				listap.add(res.getString(1));
 			}

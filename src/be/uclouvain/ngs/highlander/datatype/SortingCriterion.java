@@ -60,6 +60,16 @@ public class SortingCriterion extends JPanel implements Transferable, DragSource
 
 	private static final long serialVersionUID = 1L;
 
+	//Local JVM flavor: the object reference is passed as is, without serialization
+	public static final DataFlavor FLAVOR = createFlavor();
+	private static DataFlavor createFlavor() {
+		try {
+			return new DataFlavor(DataFlavor.javaJVMLocalObjectMimeType + ";class=" + SortingCriterion.class.getName());
+		} catch (ClassNotFoundException e) {
+			throw new ExceptionInInitializerError(e);
+		}
+	}
+
 	private Field field;
 
 	//marks this SortingItem as the source of the Drag
@@ -134,16 +144,17 @@ public class SortingCriterion extends JPanel implements Transferable, DragSource
 	}
 
 	//The DataFlavor is a marker to let the DropTarget know how to handle the Transferable
+	
 	@Override
 	public DataFlavor[] getTransferDataFlavors() {
-		return new DataFlavor[]{new DataFlavor(SortingCriterion.class, "SortingItem")};
+		return new DataFlavor[]{FLAVOR};
 	}
 
 	@Override
 	public boolean isDataFlavorSupported(DataFlavor flavor) {
-		return true;
+		return FLAVOR.equals(flavor);
 	}
-
+	
 	@Override
 	public Object getTransferData(DataFlavor flavor) {
 		return this;

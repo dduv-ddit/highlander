@@ -52,6 +52,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -65,13 +66,15 @@ import org.broad.igv.util.HttpUtils;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Parameters;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Interval;
 import be.uclouvain.ngs.highlander.datatype.Reference;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
 import be.uclouvain.ngs.highlander.datatype.Variant;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
 import net.sf.samtools.SAMFileReader;
 import net.sf.samtools.SAMFileReader.ValidationStringency;
 import net.sf.samtools.SAMRecord;
@@ -383,9 +386,9 @@ public class ViewBam {
 					}else if (pattern.equals("Pathology")) {
 						String pathology = "UNKNOWN";
 						String sample = (key.contains("|")) ? key.split("\\|")[1] : key;
-						try (Results r = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT pathology FROM projects JOIN pathologies USING (pathology_id) WHERE sample = '"+sample+"'")){
+						try (Results r = Highlander.getDB().select(Schema.HIGHLANDER, Table.selectFrom(Stream.of(Field.pathology), Stream.of(Field.sample), null) + "WHERE " + Field.sample + " = '" + sample + "'")){
 							if (r.next()) {
-								pathology = r.getString(1);
+								pathology = r.getString(Field.pathology.getName());
 							}
 						}
 						data[row][col] = pathology;

@@ -40,7 +40,10 @@ import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
+import be.uclouvain.ngs.highlander.datatype.Variant;
 
 
 /**
@@ -248,16 +251,16 @@ public class ConverterHGMD {
 						}
 						if (queryFound) {
 							Highlander.waitingPanel.setProgressValue(records++);
-							for (Analysis analysis : Highlander.getAvailableAnalyses()) {
+							for (AnalysisFull analysis : Highlander.getAvailableAnalyses()) {
 								try {
-									int variantAnnotationId = -1;
 									String variant_comments = "";
+									Variant variant = new Variant(chr, Integer.parseInt(pos), length, ref, alt);
+									long variantGeneId = variant.getVariantGeneId(gene, analysis);
 									try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-											"SELECT id, variant_comments "
-													+ "FROM " + analysis.getFromUserAnnotationsVariantsPublic() + " "
-													+ "WHERE chr = '"+chr+"' AND pos = "+pos+" AND length = "+length+" AND reference = '"+ref+"' AND alternative = '"+alt+"' AND gene_symbol = '"+gene+"' AND username = 'PUBLIC'")){
+											"SELECT variant_comments "
+													+ "FROM " + Table.fromUserAnnotationsVariantsPublic(analysis) + " "
+													+ "WHERE "+Field.variant_gene_id+" = '"+variantGeneId+"' AND username = 'PUBLIC'")){
 										if (res.next()) {
-											variantAnnotationId = res.getInt("id");
 											variant_comments = res.getString("variant_comments");
 										}
 									}
@@ -276,17 +279,14 @@ public class ConverterHGMD {
 										txt += sb.toString();
 									}
 									txt += "\nLast modified by " + Highlander.getLoggedUser().getUsername() + " on "+df.format(System.currentTimeMillis())+".";
-									if (variantAnnotationId >= 0){
-										Highlander.getDB().update(Schema.HIGHLANDER, 
-												"UPDATE " + analysis.getFromUserAnnotationsVariantsPublic()
-												+ "SET "+Field.variant_comments_public.getQueryWhereName(analysis, false)+" = '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "' "
-												+ "WHERE id = " + variantAnnotationId);		
-									}else{
-										variantAnnotationId = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-												"INSERT INTO " + analysis.getFromUserAnnotationsVariants()
-												+ "(`chr`, `pos`, `length`, `reference`, `alternative`, `gene_symbol`, `username`, `variant_comments`) " +
-												"VALUES ('"+chr+"', "+pos+", "+length+", '"+ref+"','"+alt+"', '"+gene+"', 'PUBLIC', '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "')");
-									}							
+									Highlander.getDB().insert(Schema.HIGHLANDER, 
+											"INSERT IGNORE INTO " + Table.quoted(Suffix._user_annotations_variants, analysis)
+											+ "(`"+Field.variant_gene_id+"`, `"+Field.username+"`, `variant_comments`) " +
+											"VALUES ('"+variantGeneId+"', 'PUBLIC', '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "')");
+									Highlander.getDB().update(Schema.HIGHLANDER, 
+											"UPDATE " + Table.fromUserAnnotationsVariantsPublic(analysis)
+											+ "SET "+Field.variant_comments_public.getQueryWhereName(analysis, false)+" = '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "' "
+											+ "WHERE `"+Field.variant_gene_id+"` = " + variantGeneId + " AND `"+Field.username+"` = 'PUBLIC'");	
 								}catch(Exception ex) {
 									Tools.exception(ex);
 									JOptionPane.showMessageDialog(new JFrame(),  Tools.getMessage("Cannot import the following HGMD result:\n" + sb.toString(), ex), "Importing HGMD",

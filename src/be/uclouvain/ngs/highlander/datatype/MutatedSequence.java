@@ -27,7 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import be.uclouvain.ngs.highlander.Tools;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
 
 /**
 * @author Raphael Helaers

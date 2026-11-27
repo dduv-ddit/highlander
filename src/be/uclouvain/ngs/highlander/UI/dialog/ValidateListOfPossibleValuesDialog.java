@@ -66,6 +66,8 @@ import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 
@@ -290,7 +292,7 @@ public class ValidateListOfPossibleValuesDialog extends JDialog {
 		});
 		try {
 			Set<String> found = new HashSet<>();
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` FROM " + analysis.getFromPossibleValues() + " WHERE `field` = '" + field.getName() + "' AND `value` IN ("+HighlanderDatabase.makeSqlList(values, String.class)+")")) {
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` " + Table.from(Suffix._possible_values, analysis) + " WHERE `"+Field.field+"` = '" + field.getName() + "' AND `value` IN ("+HighlanderDatabase.makeSqlList(values, String.class)+")")) {
 				while (res.next()) {
 					found.add(res.getString(1).toUpperCase());
 				}

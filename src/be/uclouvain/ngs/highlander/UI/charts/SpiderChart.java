@@ -112,6 +112,8 @@ public class SpiderChart extends JPanel {
 			}
 		}
 		angle = 360.0 / categories.size();
+		System.out.println(categories.size() + " categories, angle = " + angle);
+		System.out.println("Categories: " + categories);
 	}
 
 	public String getTitle(){
@@ -178,11 +180,7 @@ public class SpiderChart extends JPanel {
   	int incSweepAngle=0;
   	int[] centerAngles = new int[categories.size()];
 		for (int i=0 ; i < categories.size() ; i++) {
-			sweepAngle = (int) Math.round(angle);
-  		if (i == categories.size()-1) {
-  			// Ensure that rounding errors do not leave a gap between the first and last slice
-  			sweepAngle = 360 - incSweepAngle;
-  		}
+	    sweepAngle = (int) Math.round(angle * (i+1)) - (int) Math.round(angle * i);
 			centerAngles[i] = incSweepAngle + sweepAngle / 2;
   		int cx = (int) (centerX + (Math.cos((centerAngles[i] * 3.14f/180) - 3.14f/2)));
   		int cy = (int) (centerY + (Math.sin((centerAngles[i] * 3.14f/180) - 3.14f/2)));
@@ -211,12 +209,6 @@ public class SpiderChart extends JPanel {
   		g.drawString(categories.get(i), px - (labelWidth/2) , py + (labelHeight/2) - 3);
   		
   		incSweepAngle +=sweepAngle;
-  		if (i == categories.size()-1) {
-  			// Ensure that rounding errors do not leave a gap between the first and last slice
-  			incSweepAngle = 0;
-  		}
-  		
-  		if (i < categories.size()-1) centerAngles[i+1]= centerAngles[i] + (int)angle;
 		}
 		
 		//Draw data points
@@ -226,11 +218,7 @@ public class SpiderChart extends JPanel {
 			sweepAngle=0;
 	  	incSweepAngle=0;
 			for (int i=0 ; i < categories.size() ; i++) {
-				sweepAngle = (int) Math.round(angle);
-	  		if (i == categories.size()-1) {
-	  			// Ensure that rounding errors do not leave a gap between the first and last slice
-	  			sweepAngle = 360 - incSweepAngle;
-	  		}
+				sweepAngle = (int) Math.round(angle * (i+1)) - (int) Math.round(angle * i);
 	  		double r = 0.0;
 	  		if (dataPoints.get(label).containsKey(categories.get(i))) {
 	  			r = radius * ( (dataPoints.get(label).get(categories.get(i)) - min) / (max-min) );
@@ -242,12 +230,6 @@ public class SpiderChart extends JPanel {
   			xPoints[i] = (int) (cx + ((r) * Math.cos((incSweepAngle * 3.14f/180) - 3.14f/2)));
   			yPoints[i] = (int) (cy + ((r) * Math.sin((incSweepAngle * 3.14f/180) - 3.14f/2)));
 	  		incSweepAngle +=sweepAngle;
-	  		if (i == categories.size()-1) {
-	  			// Ensure that rounding errors do not leave a gap between the first and last slice
-	  			incSweepAngle = 0;
-	  		}
-
-	  		if (i < categories.size()-1) centerAngles[i+1]= centerAngles[i] + (int)angle;
 			}
 			
 			g.setColor(new Color(colors.get(label).getRed(), colors.get(label).getGreen(), colors.get(label).getBlue(), 50));

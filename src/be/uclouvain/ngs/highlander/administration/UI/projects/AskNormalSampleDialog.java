@@ -61,6 +61,8 @@ import be.uclouvain.ngs.highlander.UI.misc.SearchField;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 
 public class AskNormalSampleDialog extends JDialog {
 
@@ -187,7 +189,7 @@ public class AskNormalSampleDialog extends JDialog {
 				"comments",
 		};
 		List<Object[]> arrayList = new ArrayList<Object[]>();
-		try(Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * FROM projects JOIN pathologies USING (pathology_id)")){
+		try(Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * " + Table.from(Suffix.projects) + Table.join(Suffix.projects_info) + Table.join(Suffix.pathologies) )){
 			while(res.next()){
 				Object[] array = new Object[headers.length];
 				for (int col=0 ; col < headers.length ; col++){

@@ -68,7 +68,9 @@ import be.uclouvain.ngs.highlander.database.Results;
 
 public class DbPatcher extends JFrame  {
 
-	static final public String version = "17.13";
+	static final public String version = "18";
+	
+	static final public String minUpdatableVersion = "17.12";
 
 	private static Parameters parameters;
 	private static User user;
@@ -81,6 +83,7 @@ public class DbPatcher extends JFrame  {
 	public JComboBox<Version> box;
 	public static String currentVersion;
 	public static final Version[] availableVersions = new Version[]{
+			/* Unavailable versions, because of too much changes in the database structure, so we can't guarantee that the patch will work on all databases
 			new Version_1_9(),
 			new Version_1_10(),
 			new Version_1_12(),
@@ -89,8 +92,10 @@ public class DbPatcher extends JFrame  {
 			new Version_14_10(),
 			new Version_17(),
 			new Version_17_12(),
+			*/
 			new Version_17_13(),
-			//new Version_Development(),
+			new Version_18(),
+			new Version_Development(),
 	};
 
 	public DbPatcher(User u, JTextArea c, WaitingPanel w) throws Exception {
@@ -130,6 +135,15 @@ public class DbPatcher extends JFrame  {
 		setTitle("Highlander database patcher version " + version);
 		try {
 			setCurrentVersion();
+			if (!isVersionUpToDate(currentVersion, minUpdatableVersion)) {
+				JOptionPane.showMessageDialog(new JFrame(),
+						"Sorry, your version of Highlander database is too old. Please use an intermediate version of the dbPatcher to update your database to at least version "
+								+ minUpdatableVersion
+								+ " before using this version of the dbPatcher.",
+						"Database update", JOptionPane.ERROR_MESSAGE,
+						Img.Cross.getScaledIcon(64));
+				System.exit(1);
+			}
 			initUI();		
 		} catch (Exception ex) {
 			Tools.exception(ex);
@@ -155,8 +169,13 @@ public class DbPatcher extends JFrame  {
 		box.setSelectedIndex(availableVersions.length-1);
 		centerPanel.add(labelCurrent, new GridBagConstraints(0, 0, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
 		centerPanel.add(labelCurrentVersion, new GridBagConstraints(1, 0, 1, 1, 0.0, 0.0, GridBagConstraints.CENTER, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
-		centerPanel.add(labelUpdate, new GridBagConstraints(0, 1, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
-		centerPanel.add(box, new GridBagConstraints(1, 1, 1, 1, 0.0, 0.0, GridBagConstraints.CENTER, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+		if (!isVersionUpToDate(currentVersion, minUpdatableVersion)) {
+			centerPanel.add(new JLabel("Sorry, your version of Highlander database is too old. Please use an intermediate version of the dbPatcher to update your database to at least version "+minUpdatableVersion+" before using this version of the dbPatcher."), 
+					new GridBagConstraints(0, 1, 2, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+		}else {
+			centerPanel.add(labelUpdate, new GridBagConstraints(0, 1, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+			centerPanel.add(box, new GridBagConstraints(1, 1, 1, 1, 0.0, 0.0, GridBagConstraints.CENTER, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));			
+		}
 		add(centerPanel, BorderLayout.CENTER);
 
 		JPanel southPanel = new JPanel();
@@ -172,16 +191,23 @@ public class DbPatcher extends JFrame  {
 				}, "DbPatcher Update").start();
 			}
 		});
-		southPanel.add(updateButton);		
+		southPanel.add(updateButton);	
+		if (!isVersionUpToDate(currentVersion, minUpdatableVersion)) {
+			updateButton.setEnabled(false);
+		}
 		add(southPanel, BorderLayout.SOUTH);
 
 		waitingPanel = new WaitingPanel();
 		setGlassPane(waitingPanel);
 	}
 
-	private static boolean isCurrentVersionUpToDate(String version){
-		String[] currentShort = currentVersion.split("\\.");  
-		String[] dbShort = version.split("\\.");
+	public static boolean isCurrentVersionUpToDate(String version){
+		return isVersionUpToDate(currentVersion, version);
+	}
+		
+	public static boolean isVersionUpToDate(String versionSource, String versionTarget){
+		String[] currentShort = versionSource.split("\\.");  
+		String[] dbShort = versionTarget.split("\\.");
 		int[] current = new int[Math.max(currentShort.length, dbShort.length)];
 		for (int i=0 ; i < current.length ; i++){
 			if (i < currentShort.length) current[i] = Integer.parseInt(currentShort[i]);
@@ -266,9 +292,9 @@ public class DbPatcher extends JFrame  {
 		}
 	}
 
-	public static void updateAndPrint(Schema schema, String query) throws Exception {
+	public static int updateAndPrint(Schema schema, String query) throws Exception {
 		toConsole(query);
-		DB.update(schema, query);
+		return DB.update(schema, query);
 	}
 
 	public static User login(){
@@ -373,6 +399,10 @@ public class DbPatcher extends JFrame  {
 						}else{
 							Highlander.setLoggedUser(user);
 							setCurrentVersion();
+							if (!isVersionUpToDate(currentVersion, minUpdatableVersion)) {
+								System.err.println("Sorry, your version of Highlander database is too old. Please use an intermediate version of the dbPatcher to update your database to at least version "+minUpdatableVersion+" before using this version of the dbPatcher.");
+								System.exit(1);
+							}
 							String currentTry = "?";
 							toConsole("Updating database - DO NOT INTERRUPT !");
 							//Make all updates before selected version, if needed

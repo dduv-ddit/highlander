@@ -49,6 +49,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -76,6 +77,7 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 
+import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources.Img;
 import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.dialog.AskUsersDialog;
@@ -93,6 +95,8 @@ import be.uclouvain.ngs.highlander.database.Field.SampleType;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import ca.odell.glazedlists.EventList;
@@ -517,10 +521,11 @@ public class ProjectsPanel extends ManagerPanel {
 						if (projectsTable.getValueAt(row, projectsTable.convertColumnIndexToView(projectTableModel.getColumn("sample_type"))) != null) {
 							String sample_type = projectsTable.getValueAt(row, projectsTable.convertColumnIndexToView(projectTableModel.getColumn("sample_type"))).toString();
 							if (sample_type.equalsIgnoreCase("Somatic")) {
-								try (Results res = DB.select(Schema.HIGHLANDER, "SELECT project_id, sample FROM projects WHERE individual = '"+individual+"' AND sample_type = 'Germline' ORDER BY project_id DESC")){
+								try (Results res = DB.select(Schema.HIGHLANDER, 
+										Table.selectFrom(Stream.of(Field.project_id, Field.sample), Stream.of(Field.individual, Field.sample_type), null)+"WHERE "+Field.individual+" = '"+individual+"' AND "+Field.sample_type+" = 'Germline' ORDER BY "+Field.project_id+" DESC")){
 									if (res.next()) {
-										projectsTable.setValueAt(res.getInt("project_id"), row, projectsTable.convertColumnIndexToView(projectTableModel.getColumn("normal_id")));
-										projectsTable.setValueAt(res.getString("sample"), row, projectsTable.convertColumnIndexToView(projectTableModel.getColumn("normal_sample")));										
+										projectsTable.setValueAt(res.getInt(Field.project_id.getName()), row, projectsTable.convertColumnIndexToView(projectTableModel.getColumn("normal_id")));
+										projectsTable.setValueAt(res.getString(Field.sample.getName()), row, projectsTable.convertColumnIndexToView(projectTableModel.getColumn("normal_sample")));										
 									}
 								}catch(Exception ex) {
 									ProjectManager.toConsole(ex);
@@ -956,19 +961,20 @@ public class ProjectsPanel extends ManagerPanel {
 					run_name += "_" + parts[i];
 				}
 				List<Object[]> arrayList = new ArrayList<Object[]>();
-				try (Results res = DB.select(Schema.HIGHLANDER, "SELECT GROUP_CONCAT(DISTINCT u.username) as users, GROUP_CONCAT(DISTINCT a.analysis) as analyses, p.*"+
+				try (Results res = DB.select(Schema.HIGHLANDER, "SELECT GROUP_CONCAT(DISTINCT u.username) as users, GROUP_CONCAT(DISTINCT a.analysis) as analyses, p.*, pi.*"+
 						", pathology, population" + 
-						", p.average_depth_of_target_coverage IS NOT NULL as cov_with_dups_available, p.coverage_wo_dup IS NOT NULL as cov_without_dups_available, p.coverage_exome_wo_dup IS NOT NULL as cov_exome_available"+
-						", (p.per_base_sequence_quality IS NOT NULL) as fastqc_available" +
+						", pi.average_depth_of_target_coverage IS NOT NULL as cov_with_dups_available, pi.coverage_wo_dup IS NOT NULL as cov_without_dups_available, pi.coverage_exome_wo_dup IS NOT NULL as cov_exome_available"+
+						", (pi.per_base_sequence_quality IS NOT NULL) as fastqc_available" +
 						", \"\" as gene_coverage_available "+
-						", p2.sample as normal_sample "+
-						"FROM projects as p " +
-						"JOIN pathologies USING (pathology_id) " +
-						"LEFT JOIN populations USING (population_id) " +
-						"LEFT JOIN projects_users as u USING (project_id) " +
-						"LEFT JOIN projects_analyses as a USING (project_id) " +
-						"LEFT JOIN projects as p2 ON p.normal_id = p2.project_id " +
-						"WHERE p.run_id = '"+run_id+"' AND p.run_date = '"+run_date+"' AND p.run_name = '"+run_name+"' GROUP BY p.project_id")){
+						", p2.sample as normal_sample "
+						+ Table.from(Suffix.projects)+" as p "
+						+ Table.join(Suffix.projects_info, "pi")
+						+ Table.join(Suffix.pathologies)
+						+ Table.join(Suffix.populations)
+						+ Table.join(Suffix.projects_users, "u")
+						+ Table.join(Suffix.projects_analyses, "a")
+						+ "LEFT JOIN "+Table.quoted(Suffix.projects)+" as p2 ON pi.normal_id = p2."+Field.project_id+" "
+						+ "WHERE pi.run_id = '"+run_id+"' AND pi.run_date = '"+run_date+"' AND pi.run_name = '"+run_name+"' GROUP BY p.project_id")){
 					while(res.next()){
 						Object[] array = new Object[headers.length];
 						for (int col=0 ; col < headers.length ; col++){
@@ -984,7 +990,7 @@ public class ProjectsPanel extends ManagerPanel {
 					if (array[colAnalyses] != null && array[colAnalyses].toString().length() > 0){
 						String[] anals = array[colAnalyses].toString().split(",");
 						for (String analysis : anals){
-							try (Results res = DB.select(Schema.HIGHLANDER, "SELECT project_id FROM "+new Analysis(analysis).getFromCoverage()+"WHERE project_id = "+array[0]+" limit 1")) {
+							try (Results res = DB.select(Schema.HIGHLANDER, "SELECT project_id "+Table.from(Suffix._coverage, Highlander.getAnalysis(analysis))+"WHERE project_id = "+array[0]+" limit 1")) {
 								if (res.next()){
 									array[colGeneCov] = (array[colGeneCov].toString().length() > 0) ? array[colGeneCov] + ", true" : "true"; 
 								}else{
@@ -1264,12 +1270,13 @@ public class ProjectsPanel extends ManagerPanel {
 				try{
 					if (projectsTable.getValueAt(row, projectTableModel.getColumn("analyses")) != null) {
 						for (String analysis : projectsTable.getValueAt(row, projectTableModel.getColumn("analyses")).toString().split(",")){
-							deleteSample(new Analysis(analysis), id, sample);
+							deleteSample(Highlander.getAnalysis(analysis), id, sample);
 						}
 					}
 					ProjectManager.toConsole("-----------------------------------------------------");
 					ProjectManager.toConsole("Deleting project id " + id + " from projects");
-					DB.update(Schema.HIGHLANDER, "DELETE FROM projects WHERE `project_id` = "+id);
+					DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects)+" WHERE "+Field.project_id+" = "+id);
+					//TODO 18 - when a project_id is deleted, all tables using it should be cleaned (projects_info, projects_users, projects_analyses, etc.)
 					ProjectManager.toConsole("*** Remember to remove sample from server if necessary ***");
 				}catch(Exception ex){
 					ProjectManager.toConsole(ex);
@@ -1334,7 +1341,7 @@ public class ProjectsPanel extends ManagerPanel {
 						else ProjectManager.toConsole("Sample won't be imported if existing data is found");
 						List<AnalysisFull> analyses = new ArrayList<>();
 						analyses.add(analysis);
-						ProjectManager.getDbBuilder().importSample(project, sample, vcf.getPath(), analyses, (alamut.exists()?alamut.getPath():null), overwrite, false);
+						ProjectManager.getDbBuilder().importSample(project, sample, vcf.getPath(), analyses, (alamut.exists()?alamut.getPath():null), overwrite, false, false);
 						int project_id = DBUtils.getProjectId(project, sample);
 						DB.update(Schema.HIGHLANDER, "UPDATE projects_analyses SET run_path = '"+vcf.getPath().replace("\\", "/")+"' WHERE `project_id` = "+project_id+" AND `analysis` = '"+analysis+"' AND `run_path` IS NULL");
 					}
@@ -1503,7 +1510,7 @@ public class ProjectsPanel extends ManagerPanel {
 						if (inputFileRegions.exists()) ProjectManager.toConsole("MosDepth regions file: " + inputFileRegions);
 						List<AnalysisFull> analyses = new ArrayList<>();
 						analyses.add(analysis);
-						//TODO les cov raw et wodup
+						//TODO APRES DB 18 FONCTIONNELLE - les cov raw et wodup
 						ProjectManager.getDbBuilder().buildCoverage(target, inputFileThresholds.getPath(), inputFileRegions.getPath(), analyses, project, sample);
 					}
 				}catch(Exception ex){
@@ -2249,10 +2256,10 @@ public class ProjectsPanel extends ManagerPanel {
 	private void duplicateSample(AnalysisFull from, AnalysisFull to, int projectId, String sample) throws Exception {
 		boolean idIsInFrom = false;
 		boolean idIsInTo = false;
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT analysis FROM projects_analyses WHERE project_id = " + projectId)) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT "+Field.analysis.getQuerySelectName(to, false)+" " + Table.from(Suffix.projects_analyses, to) + " WHERE " + Field.project_id + " = " + projectId)) {
 			while (res.next()){
-				if (res.getString("analysis").equals(from.toString())) idIsInFrom = true;
-				if (res.getString("analysis").equals(to.toString())) idIsInTo = true;
+				if (res.getString(Field.analysis.getName()).equals(from.toString())) idIsInFrom = true;
+				if (res.getString(Field.analysis.getName()).equals(to.toString())) idIsInTo = true;
 			}
 		}
 		if (!idIsInFrom){
@@ -2266,27 +2273,41 @@ public class ProjectsPanel extends ManagerPanel {
 			return;
 		}
 		ProjectManager.toConsole("-----------------------------------------------------");
-		ProjectManager.toConsole("Dulpicating sample " + sample + " (internal id " + projectId + ") from analysis '" + from + "' to analysis '" + to + "'");
+		ProjectManager.toConsole("Duplicating sample " + sample + " (internal id " + projectId + ") from analysis '" + from + "' to analysis '" + to + "'");
 		//Delete any trace of sample in target analysis (should not have any, except if a precedent duplication was aborded before the end).
-		DB.update(Schema.HIGHLANDER, "DELETE FROM "+to.getFromCoverage()+"WHERE `"+Field.project_id+"` = "+projectId);
-		DB.update(Schema.HIGHLANDER, "DELETE FROM "+to.getFromCustomAnnotations()+"WHERE `"+Field.project_id+"` = "+projectId);
-		DB.update(Schema.HIGHLANDER, "DELETE FROM "+to.getFromSampleAnnotations()+"WHERE `"+Field.project_id+"` = "+projectId);
-		DB.update(Schema.HIGHLANDER, "DELETE FROM projects_analyses WHERE project_id = " + projectId + " AND analysis = '"+to+"'");
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix._coverage, to)+"WHERE `"+Field.project_id+"` = "+projectId);
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix._custom_annotations_varsamples, Stream.of(Field.project_id), to)+"WHERE `"+Field.project_id+"` = "+projectId);
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix._sample_annotations, Stream.of(Field.project_id), to)+"WHERE `"+Field.project_id+"` = "+projectId);
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects_analyses, to)+" WHERE "+Field.project_id+" = " + projectId + " AND "+Field.analysis+" = '"+to+"'");
 		//Duplicate
-		ProjectManager.toConsole("Duplicating " + from + "_coverage");
-		List<String> columns = duplicateSampleGetCommonColumns(from, to, "_coverage");
-		DB.update(Schema.HIGHLANDER, "INSERT INTO "+to+"_coverage ("+HighlanderDatabase.makeSqlFieldList(columns)+") SELECT "+HighlanderDatabase.makeSqlFieldList(columns)+" FROM "+from+"_coverage WHERE `project_id` = "+projectId);
-		ProjectManager.toConsole("Duplicating " + from + "_custom_annotations");
-		columns = duplicateSampleGetCommonColumns(from, to, "_custom_annotations");
-		DB.update(Schema.HIGHLANDER, "INSERT INTO "+to+"_custom_annotations ("+HighlanderDatabase.makeSqlFieldList(columns)+") SELECT "+HighlanderDatabase.makeSqlFieldList(columns)+" FROM "+from+"_custom_annotations WHERE `project_id` = "+projectId);
-		ProjectManager.toConsole("Duplicating " + from + "_sample_annotations");		
-		columns = duplicateSampleGetCommonColumns(from, to, "_sample_annotations");
-		DB.update(Schema.HIGHLANDER, "INSERT INTO "+to+"_sample_annotations ("+HighlanderDatabase.makeSqlFieldList(columns)+") SELECT "+HighlanderDatabase.makeSqlFieldList(columns)+" FROM "+from+"_sample_annotations WHERE `project_id` = "+projectId);
-		ProjectManager.toConsole("Duplicating " + from + "_static_annotations");		
-		columns = duplicateSampleGetCommonColumns(from, to, "_static_annotations");
-		DB.update(Schema.HIGHLANDER, "INSERT IGNORE INTO "+to+"_static_annotations ("+HighlanderDatabase.makeSqlFieldList(columns)+") SELECT "+HighlanderDatabase.makeSqlFieldList(columns)+" FROM "+from+"_static_annotations WHERE `project_id` = "+projectId);
+		ProjectManager.toConsole("Duplicating " + from + Suffix._coverage);
+		List<String> columns = duplicateSampleGetCommonColumns(from, to, Suffix._coverage);
+		DB.update(Schema.HIGHLANDER, 
+				"INSERT INTO "+Table.quoted(Suffix._coverage, to)
+				+" ("+HighlanderDatabase.makeSqlFieldList(columns)+") "
+				+ "SELECT "+HighlanderDatabase.makeSqlFieldList(columns)
+				+ Table.from(Suffix._coverage, from)+" "
+				+ "WHERE `"+Field.project_id+"` = "+projectId);
+		ProjectManager.toConsole("Duplicating " + from + Suffix._custom_annotations_varsamples);
+		columns = duplicateSampleGetCommonColumns(from, to, Suffix._custom_annotations_varsamples);
+		DB.update(Schema.HIGHLANDER, 
+				"INSERT INTO "+Table.quoted(Suffix._custom_annotations_varsamples, to)
+				+" ("+HighlanderDatabase.makeSqlFieldList(columns)+") "
+				+ "SELECT "+HighlanderDatabase.makeSqlFieldList(columns)
+				+ Table.from(Suffix._custom_annotations_varsamples, from)
+				+ Table.join(Suffix._variant_samples, from)
+				+" WHERE `"+Field.project_id+"` = "+projectId);
+		ProjectManager.toConsole("Duplicating " + from + Suffix._sample_annotations);
+		columns = duplicateSampleGetCommonColumns(from, to, Suffix._sample_annotations);
+		DB.update(Schema.HIGHLANDER, 
+				"INSERT INTO "+Table.quoted(Suffix._sample_annotations, to)
+				+" ("+HighlanderDatabase.makeSqlFieldList(columns)+") "
+				+ "SELECT "+HighlanderDatabase.makeSqlFieldList(columns)
+				+ Table.from(Suffix._sample_annotations, from)
+				+ Table.join(Suffix._variant_samples, from)
+				+" WHERE `"+Field.project_id+"` = "+projectId);
 		DBUtils.transferUserAnnotationsEvaluations(from, to, projectId);
-		DB.insert(Schema.HIGHLANDER, "INSERT IGNORE INTO `projects_analyses` SET `project_id` = "+projectId+", `analysis` = '"+to+"', users_warned = FALSE");
+		DB.insert(Schema.HIGHLANDER, "INSERT IGNORE INTO "+Table.quoted(Suffix.projects_analyses, to)+" SET `"+Field.project_id+"` = "+projectId+", `"+Field.analysis+"` = '"+to+"', users_warned = FALSE");
 		DbBuilder.updateAnalysisMetrics(projectId, to);
 		ProjectManager.toConsole("Duplication done");
 		ProjectManager.toConsole("After all duplicaton(s) / deletions, don't forget to do the post-importation steps (statistics and possible values update).");
@@ -2299,17 +2320,17 @@ public class ProjectsPanel extends ManagerPanel {
 		});
 	}
 
-	private List<String> duplicateSampleGetCommonColumns(Analysis from, Analysis to, String tableSuffix) throws Exception {
+	private List<String> duplicateSampleGetCommonColumns(Analysis from, Analysis to, Suffix tableSuffix) throws Exception {
 		List<String> columnsFrom = new ArrayList<String>();
 		try (Results res = DB.select(Schema.HIGHLANDER, "DESCRIBE " + from + tableSuffix)) {
 			while (res.next()){
-				columnsFrom.add(DB.getDescribeColumnName(Schema.HIGHLANDER, res));
+				columnsFrom.add(DB.getDescribeColumnName(res));
 			}
 		}
 		List<String> columns = new ArrayList<String>();
 		try (Results res = DB.select(Schema.HIGHLANDER, "DESCRIBE " + to + tableSuffix)) {
 			while (res.next()){
-				columns.add(DB.getDescribeColumnName(Schema.HIGHLANDER, res));
+				columns.add(DB.getDescribeColumnName(res));
 			}
 		}
 		columns.retainAll(columnsFrom);
@@ -2340,7 +2361,7 @@ public class ProjectsPanel extends ManagerPanel {
 				String sample = projectsTable.getValueAt(row, projectTableModel.getColumn("sample")).toString();
 				String id = projectsTable.getValueAt(row, projectTableModel.getColumn("project_id")).toString();
 				try{
-					deleteSample(new Analysis(analysis), id, sample);
+					deleteSample(Highlander.getAnalysis(analysis), id, sample);
 				}catch(Exception ex){
 					ProjectManager.toConsole(ex);
 				}
@@ -2362,13 +2383,14 @@ public class ProjectsPanel extends ManagerPanel {
 		});		
 	}
 
-	private void deleteSample(Analysis analysis, String projectId, String sample) throws Exception {
+	private void deleteSample(AnalysisFull analysis, String projectId, String sample) throws Exception {
 		ProjectManager.toConsole("-----------------------------------------------------");
 		ProjectManager.toConsole("Deleting sample " + sample + " (internal id " + projectId + ") from analysis " + analysis);
-		DB.update(Schema.HIGHLANDER, "DELETE FROM "+analysis.getFromCoverage()+"WHERE `"+Field.project_id.getName()+"` = "+projectId);
-		DB.update(Schema.HIGHLANDER, "DELETE FROM "+analysis.getFromCustomAnnotations()+"WHERE `"+Field.project_id+"` = "+projectId);
-		DB.update(Schema.HIGHLANDER, "DELETE FROM "+analysis.getFromSampleAnnotations()+"WHERE `"+Field.project_id+"` = "+projectId);
-		DB.update(Schema.HIGHLANDER, "DELETE FROM projects_analyses WHERE project_id = " + projectId + " AND analysis = '"+analysis+"'");
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix._coverage, analysis)+"WHERE `"+Field.project_id+"` = "+projectId);
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix._custom_annotations_varsamples, Stream.of(Field.project_id), analysis)+"WHERE `"+Field.project_id+"` = "+projectId);
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix._sample_annotations, Stream.of(Field.project_id), analysis)+"WHERE `"+Field.project_id+"` = "+projectId);
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects_analyses, analysis)+" WHERE "+Field.project_id+" = " + projectId + " AND "+Field.analysis+" = '"+analysis+"'");
+
 	}
 
 	public void duplicateUserAnnotations(AnalysisFull from, AnalysisFull to) {
@@ -2471,15 +2493,16 @@ public class ProjectsPanel extends ManagerPanel {
 		}else{	
 			o2 = o2.toString();
 			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT run_label, GROUP_CONCAT(analysis) as analyses "
-					+ "FROM projects "
-					+ "LEFT JOIN projects_analyses USING (project_id) "
-					+ "WHERE sample = '"+DB.format(Schema.HIGHLANDER, o2.toString().trim())+"' "
-					+ "GROUP BY run_label"
+					"SELECT " + Field.run_label + ", GROUP_CONCAT(" + Field.analysis + ") as analyses "
+					+ Table.from(Suffix.projects)
+					+ Table.join(Suffix.projects_info)
+					+ Table.join(Suffix.projects_analyses)
+					+ "WHERE " + Field.sample + " = '"+DB.format(Schema.HIGHLANDER, o2.toString().trim())+"' "
+					+ "GROUP BY " + Field.run_label
 					)){
 				while (res.next()){
 					exists = true;
-					foundIn += ", " + res.getString("run_label");
+					foundIn += ", " + res.getString(Field.run_label.getName());
 					if (res.getString("analyses") != null) {
 						foundIn += " ("+res.getString("analyses")+")";
 					}

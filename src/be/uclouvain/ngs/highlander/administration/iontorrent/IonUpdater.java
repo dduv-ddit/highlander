@@ -30,7 +30,6 @@
 package be.uclouvain.ngs.highlander.administration.iontorrent;
 
 import java.io.File;
-
 import java.util.HashMap;
 import java.util.Map;
 
@@ -38,8 +37,10 @@ import org.apache.commons.io.FileUtils;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Parameters;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 
 public class IonUpdater {
 
@@ -75,7 +76,7 @@ public class IonUpdater {
 						if (i+1 < project.length) pname += "_";
 					}		
 					String platform = null;
-					try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT platform FROM `projects` WHERE `run_id` = '"+pid+"' AND `run_date` = '"+pdate+"' AND `run_name` = '"+pname+"'")) {
+					try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT platform "+Table.from(Suffix.projects)+Table.join(Suffix.projects_info)+"WHERE `run_id` = '"+pid+"' AND `run_date` = '"+pdate+"' AND `run_name` = '"+pname+"'")) {
 						if (res.next()){
 							platform = res.getString(1).toUpperCase();
 						}else{

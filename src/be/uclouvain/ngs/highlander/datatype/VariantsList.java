@@ -48,9 +48,12 @@ import be.uclouvain.ngs.highlander.UI.toolbar.NavigationPanel;
 import be.uclouvain.ngs.highlander.UI.toolbar.SortingPanel;
 import be.uclouvain.ngs.highlander.administration.users.User.UserData;
 import be.uclouvain.ngs.highlander.database.Field;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.HighlightingRule.RuleType;
 import be.uclouvain.ngs.highlander.datatype.filter.ComboFilter;
 import be.uclouvain.ngs.highlander.datatype.filter.ListOfVariants;
+
+//TODO 18 - On ne peut plus simplement sauver un unique id, il faut garder variant_id + gene_id + project_id puis utiliser des VariantIds partiels - a vérifier
 
 public class VariantsList {
 
@@ -64,7 +67,7 @@ public class VariantsList {
 	private List<Field> columnMask = new ArrayList<Field>();
 	private List<SortingCriterion> sorting = new ArrayList<SortingCriterion>();
 	private List<HighlightingRule> highlighting = new ArrayList<HighlightingRule>();
-	private List<Integer> variants = new ArrayList<Integer>();
+	private List<VariantIds> variants = new ArrayList<VariantIds>();
 
 	private FilteringPanel filteringPanel;
 	private DatabasePanel databasePanel;
@@ -87,14 +90,14 @@ public class VariantsList {
 
 	public VariantsList(Analysis analysis, List<Field> columnSelection,	ComboFilter filter,	
 			List<Field> columnMask, List<SortingCriterion> sorting,	List<HighlightingRule> highlighting,	
-			List<Integer> variants, String listName){
+			List<VariantIds> variants, String listName){
 		this.analysis = analysis;
 		this.columnSelection = new ArrayList<Field>(columnSelection);
 		this.filter = filter;
 		this.columnMask = new ArrayList<Field>(columnMask);
 		this.sorting = new ArrayList<SortingCriterion>(sorting);
 		this.highlighting = new ArrayList<HighlightingRule>(highlighting);
-		this.variants = new ArrayList<Integer>(variants); 
+		this.variants = new ArrayList<VariantIds>(variants); 
 		this.listName = listName;
 	}
 
@@ -127,7 +130,7 @@ public class VariantsList {
 		return highlighting;
 	}
 
-	public List<Integer> getVariants() {
+	public List<VariantIds> getVariants() {
 		return variants;
 	}
 
@@ -198,9 +201,9 @@ public class VariantsList {
 		}
 
 		//VALUES
-		for (int id : variants){
+		for (VariantIds ids : variants){
 			save.append("°");
-			save.append(id);
+			save.append(ids.variant_id() + "|" + ids.gene_id() + "|" + ids.project_id());
 			if (save.length() > SAFE_LENGTH){
 				saveStrings.add(UserData.VALUES + save.toString());
 				save = new StringBuilder();
@@ -259,7 +262,8 @@ public class VariantsList {
 			break;
 		case VALUES:
 			for (String val : vals){
-				variants.add(Integer.parseInt(val));
+				String[] valIds = val.split("\\|");
+				variants.add(new VariantIds(-1, -1, -1, Long.parseLong(valIds[0]), Integer.parseInt(valIds[1]), Integer.parseInt(valIds[2])));
 			}
 			break;
 		default:

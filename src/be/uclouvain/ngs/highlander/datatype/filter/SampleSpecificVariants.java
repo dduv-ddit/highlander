@@ -38,6 +38,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Tools;
@@ -45,11 +47,12 @@ import be.uclouvain.ngs.highlander.UI.dialog.CreateMagicFilter;
 import be.uclouvain.ngs.highlander.UI.toolbar.FilteringPanel;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
-
-import java.util.Set;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 public class SampleSpecificVariants extends MagicFilter {
 
@@ -263,13 +266,6 @@ public class SampleSpecificVariants extends MagicFilter {
 
 	@Override
 	public boolean checkFieldCompatibility(Analysis analysis){
-		if (!Field.variant_sample_id.hasAnalysis(analysis)) return false;
-		if (!Field.chr.hasAnalysis(analysis)) return false;
-		if (!Field.pos.hasAnalysis(analysis)) return false;
-		if (!Field.length.hasAnalysis(analysis)) return false;
-		if (!Field.reference.hasAnalysis(analysis)) return false;
-		if (!Field.alternative.hasAnalysis(analysis)) return false;
-		if (!Field.sample.hasAnalysis(analysis)) return false;
 		if (preFiltering != null && !preFiltering.checkFieldCompatibility(analysis)) return false;
 		return true;
 	}
@@ -300,28 +296,27 @@ public class SampleSpecificVariants extends MagicFilter {
 	}
 
 	@Override
-	public Map<Integer,String> getResultIds(Set<String> autoSamples) throws Exception {
+	public Set<VariantIds> getResultIds(Set<String> autoSamples) throws Exception {
 		nVariants = -1;
 		Highlander.waitingPanel.start(true);
-		Analysis analysis = Highlander.getCurrentAnalysis();
+		AnalysisFull analysis = Highlander.getCurrentAnalysis();
 
 		Highlander.waitingPanel.setProgressString("Magic filter '" + getFilterType().getName() +"' [1/2]", true);
-		Set<Integer> idsPreFilter = new HashSet<Integer>();
+		Set<VariantIds> idsPreFilter = preFiltering.getResultIds(getAllSamples());
 		if (preFiltering != null){
-			idsPreFilter = preFiltering.getResultIds(getAllSamples()).keySet();
 			if (idsPreFilter.isEmpty()){
 				Highlander.waitingPanel.setProgressDone();
 				Highlander.waitingPanel.stop();
 				nVariants = 0;
-				return new HashMap<Integer, String>();
+				return new HashSet<VariantIds>();
 			}
 		}
 
 		Highlander.waitingPanel.setProgressString("Magic filter '" + getFilterType().getName() +"' [2/2]", false);
 		Highlander.waitingPanel.setProgressMaximum(samples.size()*4);
 		int progress = 0;
-		Map<Integer,String> ids = new HashMap<Integer, String>();
-		for (Entry<List<String>, List<String>> e : samples.entrySet()){
+		Set<VariantIds> ids = new HashSet<>();
+		for (Entry<List<String>, List<String>> entry : samples.entrySet()){
 			Highlander.waitingPanel.setProgressValue(progress++);
 			/**
 			 * Done as one request : join of 2 tables, seems to be reaaaally slow 
@@ -335,73 +330,65 @@ public class SampleSpecificVariants extends MagicFilter {
 			}
 			}
 			 */
-			if (!e.getKey().isEmpty()){
+			if (!entry.getKey().isEmpty()){
 				StringBuilder query = new StringBuilder();
 				query.append(
-						"SELECT "
-								+ Field.variant_sample_id.getQuerySelectName(analysis, false)
-								+ ", " + Field.chr.getQuerySelectName(analysis, false)
-								+ ", " + Field.pos.getQuerySelectName(analysis, false)
-								+ ", " + Field.length.getQuerySelectName(analysis, false)
-								+ ", " + Field.reference.getQuerySelectName(analysis, false)
-								+ ", " + Field.alternative.getQuerySelectName(analysis, false)
-								+ " FROM " + analysis.getFromSampleAnnotations()
-								+ analysis.getJoinStaticAnnotations()
-								+ analysis.getJoinProjects()
-								+ "WHERE "
-								+ Field.sample.getQueryWhereName(analysis, false) + " IN ("+HighlanderDatabase.makeSqlList(e.getKey(), String.class)+")");
-				if (!idsPreFilter.isEmpty()) 
-						query.append(" AND "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" IN ("+HighlanderDatabase.makeSqlList(idsPreFilter, Integer.class)+")");
+						Table.selectFrom(Stream.of(Field.variant_gene_project_id, Field.variant_gene_id, Field.variant_project_id, Field.variant_id, Field.gene_id, Field.project_id), Stream.of(Field.sample), analysis)
+						+ "WHERE " + Field.sample.getQueryWhereName(analysis, false) + " IN ("+HighlanderDatabase.makeSqlList(entry.getKey(), String.class)+")");
+				if (preFiltering != null){
+					query.append(" AND "+ HighlanderDatabase.makeVariantIdsWhereClause(analysis, false, idsPreFilter));
+				}
 
 				Tools.print("Submitting query to the database ("+getFilterType().getName()+" filter - retreiving to keep variants): ");
 				System.out.println(query.toString());
-				Map<String,List<Integer>> toKeep = new HashMap<String, List<Integer>>();
+				Map<Long,List<VariantIds>> toKeep = new HashMap<Long, List<VariantIds>>();
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, query.toString(), true)) {
 					while (res.next()){
-						String uniqueVariant = res.getString(Field.chr.getName()) + "-" + res.getInt(Field.pos.getName()) + "-" + res.getInt(Field.length.getName()) + "-" + res.getString(Field.reference.getName()) + "-" + res.getString(Field.alternative.getName());
-						if (!toKeep.containsKey(uniqueVariant)){
-							toKeep.put(uniqueVariant, new ArrayList<Integer>());
+						long variant_id = res.getLong(Field.variant_id.getName());
+						if (!toKeep.containsKey(variant_id)){
+							toKeep.put(variant_id, new ArrayList<VariantIds>());
 						}				
-						toKeep.get(uniqueVariant).add(res.getInt(Field.variant_sample_id.getName()));
+						toKeep.get(variant_id).add(new VariantIds(
+								res.getLong(Field.variant_gene_project_id.getName(), -1),
+								res.getLong(Field.variant_gene_id.getName()),
+								res.getLong(Field.variant_project_id.getName()),
+								res.getLong(Field.variant_id.getName()),
+								res.getInt(Field.gene_id.getName()),
+								res.getInt(Field.project_id.getName())
+						));
 					}
 				}
-				if (toKeepOperator.get(e.getKey()) == LogicalOperator.AND){
-					for(Iterator<String> it = toKeep.keySet().iterator() ; it.hasNext() ; ){
-						if (toKeep.get(it.next()).size() < e.getKey().size()) it.remove();
+				Tools.print("Query results retreived");
+				if (toKeepOperator.get(entry.getKey()) == LogicalOperator.AND){
+					for(Iterator<Long> it = toKeep.keySet().iterator() ; it.hasNext() ; ){
+						if (toKeep.get(it.next()).size() < entry.getKey().size()) it.remove();
 					}
 				}
 				Highlander.waitingPanel.setProgressValue(progress++);
 
 				query = new StringBuilder();
 				query.append(
-						"SELECT "
-								+ Field.chr.getQuerySelectName(analysis, false)
-								+ ", " + Field.pos.getQuerySelectName(analysis, false)
-								+ ", " + Field.length.getQuerySelectName(analysis, false)
-								+ ", " + Field.reference.getQuerySelectName(analysis, false)
-								+ ", " + Field.alternative.getQuerySelectName(analysis, false)
-								+ " FROM " + analysis.getFromSampleAnnotations()
-								+ analysis.getJoinStaticAnnotations()
-								+ analysis.getJoinProjects()
-								+ "WHERE "
-								+ Field.sample.getQueryWhereName(analysis, false) + " IN ("+HighlanderDatabase.makeSqlList(e.getValue(), String.class)+")");
-				if (!idsPreFilter.isEmpty()) 
-						query.append(" AND "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" IN ("+HighlanderDatabase.makeSqlList(idsPreFilter, Integer.class)+")");
+						Table.selectFrom(Stream.of(Field.variant_gene_project_id, Field.variant_gene_id, Field.variant_project_id, Field.variant_id, Field.gene_id, Field.project_id), Stream.of(Field.sample), analysis)
+						+ "WHERE " + Field.sample.getQueryWhereName(analysis, false) + " IN ("+HighlanderDatabase.makeSqlList(entry.getValue(), String.class)+")");
+				if (preFiltering != null){
+					query.append(" AND "+ HighlanderDatabase.makeVariantIdsWhereClause(analysis, false, idsPreFilter));
+				}
 				
 				Tools.print("Submitting query to the database ("+getFilterType().getName()+" filter - retreiving to remove variants): ");
 				System.out.println(query.toString());
-				Set<String> toRemove = new HashSet<String>();
+				Set<Long> toRemove = new HashSet<Long>();
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, query.toString(), true)) {
 					while (res.next()){
-						String uniqueVariant = res.getString(Field.chr.getName()) + "-" + res.getInt(Field.pos.getName()) + "-" + res.getInt(Field.length.getName()) + "-" + res.getString(Field.reference.getName()) + "-" + res.getString(Field.alternative.getName());
-						toRemove.add(uniqueVariant);
+						long variant_id = res.getLong(Field.variant_id.getName());
+						toRemove.add(variant_id);
 					}
 				}
+				Tools.print("Query results retreived");
 				Highlander.waitingPanel.setProgressValue(progress++);			
 				toKeep.keySet().removeAll(toRemove);
-				for (String variant : toKeep.keySet()){
-					for (int id : toKeep.get(variant)){
-						ids.put(id, variant);
+				for (List<VariantIds> list : toKeep.values()){
+					for (VariantIds variantIds : list){
+						ids.add(variantIds);
 					}
 				}
 				Highlander.waitingPanel.setProgressValue(progress++);

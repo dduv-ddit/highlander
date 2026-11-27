@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 import javax.imageio.ImageIO;
 import javax.swing.ImageIcon;
@@ -57,7 +58,10 @@ import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
 
 /**
 * Used to open an external website on a browser, already on a given variant/gene/etc
@@ -98,7 +102,7 @@ public class ExternalLink implements Comparable<ExternalLink> {
 	}
 	
 	public void fetchInfo() throws Exception {
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * FROM external_links WHERE id = "+id)) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * " + Table.from(Suffix.external_links) + " WHERE id = " + id)) {
 			if (res.next()){
 				setFields(res);
 			}
@@ -146,7 +150,7 @@ public class ExternalLink implements Comparable<ExternalLink> {
 		ordering++;
 		try (Connection con = Highlander.getDB().getConnection(null, Schema.HIGHLANDER)){
 			try (PreparedStatement pstmt = con.prepareStatement(Highlander.getDB().formatQuery(Schema.HIGHLANDER, 
-					"INSERT INTO external_links "
+					"INSERT INTO " + Table.quoted(Suffix.external_links) + " "
 							+ "(`name`,`ordering`,`description`,`url`,`url_parameters`,`url_genome`,`enable`,`icon`) "
 							+ "VALUES ("
 							+ "'"+Highlander.getDB().format(Schema.HIGHLANDER, getName().toString())+"',"
@@ -174,7 +178,7 @@ public class ExternalLink implements Comparable<ExternalLink> {
 		ordering++;
 		try (Connection con = Highlander.getDB().getConnection(null, Schema.HIGHLANDER)){
 			try (PreparedStatement pstmt = con.prepareStatement(Highlander.getDB().formatQuery(Schema.HIGHLANDER, 
-					"INSERT INTO external_links "
+					"INSERT INTO " + Table.quoted(Suffix.external_links) + " "
 							+ "(`name`,`ordering`,`description`,`url`,`url_parameters`,`url_genome`,`enable`,`icon`) "
 							+ "VALUES ("
 							+ "'"+Highlander.getDB().format(Schema.HIGHLANDER, getName().toString())+"',"
@@ -197,7 +201,7 @@ public class ExternalLink implements Comparable<ExternalLink> {
 			if (el.getOrdering() > ordering) ordering = el.getOrdering();
 		}
 		ordering++;
-		id = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, "INSERT INTO external_links "
+		id = (int)Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, "INSERT INTO " + Table.quoted(Suffix.external_links) + " "
 				+ "(`name`,`ordering`,`description`,`url`,`url_parameters`,`url_genome`,`enable`) "
 				+ "VALUES ("
 				+ "'"+Highlander.getDB().format(Schema.HIGHLANDER, getName().toString())+"',"
@@ -210,7 +214,7 @@ public class ExternalLink implements Comparable<ExternalLink> {
 	}
 	
 	public void update() throws Exception {
-		Highlander.getDB().update(Schema.HIGHLANDER, "UPDATE external_links SET " +
+		Highlander.getDB().update(Schema.HIGHLANDER, "UPDATE " + Table.quoted(Suffix.external_links) + " SET " +
 				"name = '"+Highlander.getDB().format(Schema.HIGHLANDER, getName())+"', " +
 				"ordering = "+getOrdering()+", " +
 				"description = '"+Highlander.getDB().format(Schema.HIGHLANDER, getDescription())+"', " +
@@ -223,7 +227,7 @@ public class ExternalLink implements Comparable<ExternalLink> {
 
 	public void updateIcon(File file) throws Exception {
 		try (Connection con = Highlander.getDB().getConnection(null, Schema.HIGHLANDER)){
-			try (PreparedStatement pstmt = con.prepareStatement(Highlander.getDB().formatQuery(Schema.HIGHLANDER,"UPDATE external_links SET icon = ? WHERE id = "+id))){
+			try (PreparedStatement pstmt = con.prepareStatement(Highlander.getDB().formatQuery(Schema.HIGHLANDER,"UPDATE " + Table.quoted(Suffix.external_links) + " SET icon = ? WHERE id = "+id))){
 				FileInputStream input = new FileInputStream(file);
 				pstmt.setBinaryStream(1, input);
 				pstmt.executeUpdate();
@@ -235,13 +239,13 @@ public class ExternalLink implements Comparable<ExternalLink> {
 	
 	public void removeIcon() throws Exception {
 		icon = null;
-		Highlander.getDB().update(Schema.HIGHLANDER, "UPDATE external_links SET " +
+		Highlander.getDB().update(Schema.HIGHLANDER, "UPDATE " + Table.quoted(Suffix.external_links) + " SET " +
 				"icon = NULL " +
 				"WHERE id = "+id);	
 	}
 	
 	public void delete() throws Exception {
-		Highlander.getDB().update(Schema.HIGHLANDER, "DELETE FROM external_links WHERE id = "+id);
+		Highlander.getDB().update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.external_links) + " WHERE id = "+id);
 	}
 	
 	public String getName() {
@@ -371,38 +375,34 @@ public class ExternalLink implements Comparable<ExternalLink> {
 		return annotations;
 	}
 	
-	private Map<String, Map<String,String>> getAnnotations(List<Integer> variantIds){
+	private Map<String, Map<String,String>> getAnnotations(List<VariantIds> variantIdsList){
 		Map<String, Map<String,String>> annotations = new HashMap<>();
 		Set<String> needed = getNeededAnnotations();		
-		StringBuilder fields = new StringBuilder();
+		List<Field> fields = new ArrayList<>();
+		fields.add(Field.variant_gene_id);
 		AnalysisFull analysis = Highlander.getCurrentAnalysis();
 		for (String annotation : needed) {
 			if (annotation.equals("protein_change")){
-				fields.append(Field.variant_type.getQuerySelectName(analysis, false)+", "+Field.hgvs_protein.getQuerySelectName(analysis, false)+", "+Field.transcript_uniprot_id.getQuerySelectName(analysis, false)+", ");
+				fields.add(Field.variant_type);
+				fields.add(Field.hgvs_protein);
+				fields.add(Field.swissprot_id);
 			}else if (annotation.equals("pos_grch37") || annotation.equals("chr_grch37") || annotation.equals("pos_grch38") || annotation.equals("chr_grch38")) {
-				fields.append(Field.pos.getQuerySelectName(analysis, false)+", "+Field.chr.getQuerySelectName(analysis, false)+", ");
+				fields.add(Field.pos);
+				fields.add(Field.chr);
 			}else if (annotation.equals("reference")) {
-				fields.append(Field.variant_type.getQuerySelectName(analysis, false)+", "+Field.reference.getQuerySelectName(analysis, false)+", ");
+				fields.add(Field.variant_type);
+				fields.add(Field.reference);
 			}else if (!annotation.equals("genome")) {
 				Field field = Field.getField(annotation);
 				if (field.hasAnalysis(analysis)) {
-					fields.append(field.getQuerySelectName(analysis, false));
-					fields.append(", ");
+					fields.add(field);
 				}
 			}
 		}
-		if (fields.length() > 0) {
-			fields.delete(fields.length()-2, fields.length());
+		if (!fields.isEmpty()) {
 			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-					"SELECT "+fields.toString()+" "
-							+ "FROM " +	analysis.getFromSampleAnnotations()
-							+ analysis.getJoinStaticAnnotations()
-							+ analysis.getJoinCustomAnnotations()
-							+ analysis.getJoinGeneAnnotations()
-							+ analysis.getJoinProjects()
-							+ analysis.getJoinPathologies()
-							+ analysis.getJoinPopulations()
-							+	"WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(variantIds, Integer.class) + ")")){
+					Table.selectFrom(fields, analysis)
+					+	"WHERE "+Field.variant_gene_id.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(variantIdsList.stream().map(VariantIds::variant_gene_id).collect(Collectors.toList()), Long.class) + ")")){
 				while (res.next()){
 					Map<String, String> variantAnnot = new TreeMap<>();
 					boolean missingAnnotation = false;
@@ -410,7 +410,9 @@ public class ExternalLink implements Comparable<ExternalLink> {
 						if (annotation.equals("protein_change")){
 							VariantType variantType = VariantType.valueOf(res.getString(Field.variant_type.getName()));
 							String hgvsp = res.getString(Field.hgvs_protein.getName());
-							String uprot = res.getString(Field.transcript_uniprot_id.getName());
+							//Handle hgvs notation with transcript id (like ENST00000367770.8:p.Arg117His)
+							if (hgvsp != null && hgvsp.contains(":")) hgvsp = hgvsp.split(":")[1];
+							String uprot = res.getString(Field.swissprot_id.getName());
 							if (variantType == VariantType.SNV && uprot != null && uprot.length() > 0 && hgvsp != null && hgvsp.length() > 0 && hgvsp.startsWith("p.") && !hgvsp.contains("*") && !hgvsp.contains("?")) {
 								try{
 									String mutation = hgvsp.substring(2)
@@ -588,7 +590,7 @@ public class ExternalLink implements Comparable<ExternalLink> {
 		return liftover;
 	}
 	
-	public List<URI> getURIs(List<Integer> variantIds){
+	public List<URI> getURIs(List<VariantIds> variantIds){
 		List<URI> uris = new ArrayList<>();
 		Set<String> annotSplit = getAnnotationsToSplit();
 		for (Map<String, String> variantAnnot : getAnnotations(variantIds).values()) {	
@@ -642,7 +644,7 @@ public class ExternalLink implements Comparable<ExternalLink> {
 	 * @param variantIds
 	 * @return false if no web page can be open for the given variant ids
 	 */
-	public boolean hasURL(List<Integer> variantIds) {
+	public boolean hasURL(List<VariantIds> variantIds) {
 		 return getURIs(variantIds).isEmpty();
 	}
 	
@@ -672,7 +674,7 @@ public class ExternalLink implements Comparable<ExternalLink> {
 	 * @param variantIds
 	 * @return an optional listener (empty if no web page can be open for the given variant ids)
 	 */
-	public Optional<ActionListener> getActionListener(List<Integer> variantIds) {
+	public Optional<ActionListener> getActionListener(List<VariantIds> variantIds) {
 		List<URI> uris = getURIs(variantIds);
 		if (uris.isEmpty()) return Optional.empty();
 		return Optional.of(new ActionListener() {
@@ -736,7 +738,7 @@ public class ExternalLink implements Comparable<ExternalLink> {
 
 	public static List<ExternalLink> getAvailableExternalLinks() throws Exception {
 		List<ExternalLink> els = new ArrayList<ExternalLink>();
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * FROM external_links ORDER BY ordering")) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * " + Table.from(Suffix.external_links) + " ORDER BY ordering")) {
 			while (res.next()){
 				els.add(new ExternalLink(res));
 			}

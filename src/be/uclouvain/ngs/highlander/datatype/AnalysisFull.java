@@ -50,21 +50,22 @@ import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.administration.users.User;
 import be.uclouvain.ngs.highlander.administration.users.User.Settings;
-import be.uclouvain.ngs.highlander.database.HighlanderDatabase.DBMS;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.SqlGenerator;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 
 /**
  * 	Analysis only contains analysis name
- * 	AnalysisFull also contains the linked variant caller
  * 	AnalysisFull contains all information available in the database (reference, sequencing target, URLs, icon, file extensions, ...)
- * 	The last 2 extends Analysis.
+ * 	AnalysisFull extends Analysis.
  * 
  * 	In some case, like when creating a new empty database, you don't have all information yet.
  * 	In other cases, like with some dbBuilder functions, you don't have a database at all, but you manipulate Analysis names.
  * 
- *  "Dividing" the class in 3 makes sure that if a methods needs e.g. the variant caller, it asks for an AnalysisFull (but not an AnalysisFull because it doesn't care about other information). 
+ *  "Dividing" the class in 2 makes sure that if a methods needs e.g. the variant caller, it asks for an AnalysisFull. 
  *  
  * @author Raphaël Helaers
  *
@@ -103,13 +104,18 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 		fetchInfo();
 	}
 	
+	public AnalysisFull(String name) throws Exception{
+		super(name);
+		fetchInfo();
+	}
+	
 	public AnalysisFull(Results res) throws Exception {
 		super(res.getString("analysis"));
 		setFields(res);
 	}
 
 	public void fetchInfo() throws Exception {
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * FROM analyses WHERE analysis = '"+name+"'")) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * " + Table.from(Suffix.analyses) + " WHERE `analysis` = '"+name+"'")) {
 			if (res.next()){
 				setFields(res);
 			}
@@ -146,7 +152,7 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 
 	public void insert(File iconFile) throws Exception {
 		int count = 0;
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT COUNT(*) FROM `analyses` WHERE `analysis` = '"+name+"'")) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT COUNT(*) " + Table.from(Suffix.analyses) + " WHERE `"+Field.analysis+"` = '"+name+"'")) {
 			if (res.next()){
 				count = res.getInt(1);
 			}
@@ -158,36 +164,10 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 			//Creating all Highlander tables for this analysis
 			try (Connection con = Highlander.getDB().getConnection(null, Schema.HIGHLANDER)){
 				List<String> statements = new ArrayList<>();
-				if (Highlander.getDB().getDataSource(Schema.HIGHLANDER).getDBMS() == DBMS.hsqldb){
-					for (String st : SqlGenerator.convert(SqlGenerator.createStaticAnnotations(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));								
-					for (String st : SqlGenerator.convert(SqlGenerator.createSampleAnnotations(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createGeneAnnotations(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createCustomAnnotations(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createAlleleFrequencies(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createAlleleFrequenciesPerPathology(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createUserAnnotationsVariants(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createUserAnnotationsGenes(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createUserAnnotationsSamples(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createUserAnnotationsEvaluations(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createUserAnnotationsNumEvaluations(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createPossibleValues(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createCoverageRegions(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (String st : SqlGenerator.convert(SqlGenerator.createCoverage(this), DBMS.hsqldb)) statements.addAll(Arrays.asList(st.split(";\n")));
-					for (int i=0 ; i < statements.size() ; i++){
-						try (PreparedStatement pstmt = con.prepareStatement(statements.get(i))){
-							pstmt.executeUpdate();
-						}
-					}
-				}else{
-					statements.addAll(Arrays.asList(SqlGenerator.createStaticAnnotations(this).toString().split(";\n")));
 					statements.addAll(Arrays.asList(SqlGenerator.createSampleAnnotations(this).toString().split(";\n")));
-					statements.addAll(Arrays.asList(SqlGenerator.createGeneAnnotations(this).toString().split(";\n")));
-					statements.addAll(Arrays.asList(SqlGenerator.createCustomAnnotations(this).toString().split(";\n")));
+					statements.addAll(Arrays.asList(SqlGenerator.createCustomAnnotationsVarSamples(this).toString().split(";\n")));
 					statements.addAll(Arrays.asList(SqlGenerator.createAlleleFrequencies(this).toString().split(";\n")));
 					statements.addAll(Arrays.asList(SqlGenerator.createAlleleFrequenciesPerPathology(this).toString().split(";\n")));
-					statements.addAll(Arrays.asList(SqlGenerator.createUserAnnotationsVariants(this).toString().split(";\n")));
-					statements.addAll(Arrays.asList(SqlGenerator.createUserAnnotationsGenes(this).toString().split(";\n")));
-					statements.addAll(Arrays.asList(SqlGenerator.createUserAnnotationsSamples(this).toString().split(";\n")));
 					statements.addAll(Arrays.asList(SqlGenerator.createUserAnnotationsEvaluations(this).toString().split(";\n")));
 					statements.addAll(Arrays.asList(SqlGenerator.createUserAnnotationsNumEvaluations(this).toString().split(";\n")));
 					statements.addAll(Arrays.asList(SqlGenerator.createPossibleValues(this).toString().split(";\n")));
@@ -199,7 +179,6 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 						}
 						st.executeBatch();
 					}
-				}
 			}
 			//Insert this analysis in analyses table
 			ordering = 0;
@@ -209,7 +188,7 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 			ordering++;
 			try (Connection con = Highlander.getDB().getConnection(null, Schema.HIGHLANDER)){
 				try (PreparedStatement pstmt = con.prepareStatement(Highlander.getDB().formatQuery(Schema.HIGHLANDER, 
-						"INSERT INTO analyses "
+						"INSERT INTO " + Table.quoted(Suffix.analyses) + " "
 								+ "(`analysis`,`reference`,`icon`,`ordering`,`sequencing_target`,`variant_caller`,"
 								+ "`bam_url`,`vcf_url`,`bam_dir`,`vcf_dir`,`vcf_extension`) "
 								+ "VALUES ("
@@ -234,14 +213,16 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 			icon = new ImageIcon(img);	
 			smallIcon = Resources.getScaledIcon(icon.getImage(), 24);
 			//Link all non custom annotation fields to this new analysis 
-			Highlander.getDB().insert(Schema.HIGHLANDER, "INSERT INTO `fields_analyses` (`field`,`analysis`) SELECT `field`, '"+name+"' FROM `fields` WHERE `table` != '_custom_annotations'");
+			Highlander.getDB().insert(Schema.HIGHLANDER, 
+					"INSERT INTO " + Table.quoted(Suffix.fields_analyses) + " (`field`,`analysis`) "
+					+ "SELECT `field`, '"+name+"' " + Table.from(Suffix.fields) + " WHERE `table` != '"+Suffix._custom_annotations_vargenes+"' AND `table` != '"+Suffix._custom_annotations_varsamples+"'");
 			//Set default columns
 			setDefaultColumns();
 		}
 	}
 	
 	public void update() throws Exception {
-		Highlander.getDB().update(Schema.HIGHLANDER, "UPDATE analyses SET " +
+		Highlander.getDB().update(Schema.HIGHLANDER, "UPDATE " + Table.quoted(Suffix.analyses) + " SET " +
 				"reference = '"+Highlander.getDB().format(Schema.HIGHLANDER, getReference().toString())+"', " +
 				"ordering = "+getOrdering()+", " +
 				"sequencing_target = '"+Highlander.getDB().format(Schema.HIGHLANDER, getSequencingTarget())+"', " +
@@ -256,27 +237,18 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 	
 	public void delete() throws Exception {
 		//Delete Highlander tables supporting this analysis
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableSampleAnnotations());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableStaticAnnotations());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableCustomAnnotations());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableGeneAnnotations());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTablePossibleValues());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableAlleleFrequencies());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableAlleleFrequenciesPerPathology());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableCoverage());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableCoverageRegions());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableUserAnnotationsVariants());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableUserAnnotationsGenes());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableUserAnnotationsSamples());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableUserAnnotationsEvaluations());
-		Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + getTableUserAnnotationsNumEvaluations());
+		for (Suffix s : Suffix.values()) {
+			if (s.getLevel() == Table.Level.ANALYSIS) {
+		    Highlander.getDB().update(Schema.HIGHLANDER, "DROP table " + Table.quoted(s, this));
+			}
+		}
 		//Delete project imported in this analysis
-		Highlander.getDB().update(Schema.HIGHLANDER, "DELETE FROM projects_analyses WHERE `analysis` = '"+name+"'");
+		Highlander.getDB().update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects_analyses)+" WHERE `analysis` = '"+name+"'");
 		//Delete user data (filters, etc) linked to this analysis
-		Highlander.getDB().update(Schema.HIGHLANDER, "DELETE FROM users_data WHERE `analysis` = '"+name+"' OR `value` = 'found_in_" + name + "'");
-		Highlander.getDB().update(Schema.HIGHLANDER, "UPDATE users_data SET `value` = REPLACE(`value`,'°found_in_" + name + "°','°') WHERE `analysis` = '"+name+"'");
+		Highlander.getDB().update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.users_data)+" WHERE `analysis` = '"+name+"' OR `value` = 'found_in_" + name + "'");
+		Highlander.getDB().update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.users_data)+" SET `value` = REPLACE(`value`,'°found_in_" + name + "°','°') WHERE `analysis` = '"+name+"'");
 		//Delete entry from analyses table
-		Highlander.getDB().update(Schema.HIGHLANDER, "DELETE FROM analyses WHERE analysis = '"+name+"'");
+		Highlander.getDB().update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.analyses)+" WHERE analysis = '"+name+"'");
 	}
 	
 	public void updateIcon(File file) throws Exception {
@@ -292,134 +264,601 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 		smallIcon = Resources.getScaledIcon(icon.getImage(), 24);
 	}
 	
+	//TODO APRES DB 18 FONCTIONNELLE - update liste des colonnes par défaut
 	public void setDefaultColumns() throws Exception {
 		List<String> fields = new ArrayList<>();
-		fields.add("chr");
-		fields.add("pos");
-		fields.add("length");
-		fields.add("reference");
-		fields.add("alternative");
-		fields.add("gene_symbol");
-		fields.add("variant_type");
-		fields.add("sample");
-		fields.add("pathology");
-		fields.add("population");
-		fields.add("sample_type");
-		fields.add("hgvs_dna");
-		fields.add("hgvs_protein");
-		fields.add("cds_strand");
-		fields.add("exon_intron_rank");
-		fields.add("num_genes");
-		fields.add("allele_num");
-		fields.add("filters");
-		fields.add("confidence");
-		fields.add("zygosity");
-		fields.add("read_depth");
-		fields.add("allelic_depth_ref");
-		fields.add("allelic_depth_alt");
-		fields.add("allelic_depth_proportion_ref");
-		fields.add("allelic_depth_proportion_alt");
-		fields.add("snpeff_effect");
-		fields.add("snpeff_impact");
-		fields.add("consensus_prediction");
-		fields.add("mutation_taster_pred");
-		fields.add("fathmm_pred");
-		fields.add("fathmm_xf_pred");
-		fields.add("fathmm_mkl_pred");
-		fields.add("polyphen_hdiv_pred");
-		fields.add("polyphen_hvar_pred");
-		fields.add("provean_pred");
-		fields.add("sift_pred");
-		fields.add("sift_4g_pred");
-		fields.add("mutation_assessor_pred");
-		fields.add("mcap_pred");
-		fields.add("lrt_pred");
-		fields.add("lists2_pred");
-		fields.add("deogen_pred");
-		fields.add("clinpred_pred");
-		fields.add("bayesdel_noaf_pred");
-		fields.add("bayesdel_addaf_pred");
-		fields.add("primate_ai_pred");
-		fields.add("aloft_pred");
-		fields.add("metasvm_pred");
-		fields.add("metalr_pred");
-		fields.add("lrt_omega");
-		fields.add("cadd_raw_rankscore");
-		fields.add("vest_rankscore");
-		fields.add("dann_rankscore");
-		fields.add("eigen_rankscore");
-		fields.add("eigen_pc_raw_rankscore");
-		fields.add("revel_rankscore");
-		fields.add("mpc_rankscore");
-		fields.add("mvp_rankscore");
-		fields.add("genocanyon_rankscore");
-		fields.add("linsight_rankscore");
-		fields.add("mutpred_rankscore");
-		fields.add("splicing_ada_pred");
-		fields.add("splicing_rf_pred");
-		fields.add("integrated_fitcons_pred");
-		fields.add("gm12878_fitcons_pred");
-		fields.add("h1_hesc_fitcons_pred");
-		fields.add("huvec_fitcons_pred");
-		fields.add("local_af");
-		fields.add("local_ac");
-		fields.add("local_het");
-		fields.add("local_hom");
-		fields.add("local_pathologies");
-		fields.add("gnomad_wgs_ac");
-		fields.add("gnomad_wgs_af");
-		fields.add("gnomad_wgs_nhomalt");
-		fields.add("gnomad_wes_ac");
-		fields.add("gnomad_wes_af");
-		fields.add("gnomad_wes_nhomalt");
-		fields.add("exac_ac");
-		fields.add("exac_af");
-		fields.add("uk10k_ac");
-		fields.add("uk10k_af");
-		fields.add("gonl_af");
-		fields.add("gonl_ac");
-		fields.add("clinvar_clnsig");
-		fields.add("cosmic_id");
-		fields.add("Interpro_domain");
-		fields.add("transcript_ensembl");
-		fields.add("transcript_uniprot_id");
-		fields.add("transcript_refseq_mrna");
-		fields.add("biotype");
-		fields.add("exac_pli");
-		fields.add("exac_prec");
-		fields.add("exac_pnull");
-		fields.add("gnomad_pli");
-		fields.add("gnomad_prec");
-		fields.add("gnomad_pnull");
-		fields.add("exac_del_score");
-		fields.add("exac_dup_score");
-		fields.add("exac_cnv_score");
-		fields.add("exac_cnv_flag");
-		fields.add("rvis_percentile_evs");
-		fields.add("lof_fdr_exac");
-		fields.add("rvis_percentile_exac");
-		fields.add("gdi_phred");
-		fields.add("gene_damage_prediction_all");
-		fields.add("loftool_score");
-		fields.add("essential_gene");
-		fields.add("gene_indispensability_pred");
-		fields.add("haploinsufficiency");
-		fields.add("haploinsufficiency_ghis");
-		fields.add("recessive_probability");
-		fields.add("variant_of_interest");
-		fields.add("gene_of_interest");
-		fields.add("sample_of_interest");
-		fields.add("evaluation");
-		fields.add("num_evaluated_as_type_1");
-		fields.add("num_evaluated_as_type_2");
-		fields.add("num_evaluated_as_type_3");
-		fields.add("num_evaluated_as_type_4");
-		fields.add("num_evaluated_as_type_5");
-		fields.add("check_insilico");
-		fields.add("reporting");
-		fields.add("check_validated_variant");
-		fields.add("check_somatic_variant");
-		fields.add("check_segregation");
+		if (!getReference().getSpecies().equals("homo_sapiens")){
+			fields.add("chr");
+			fields.add("pos");
+			fields.add("length");
+			fields.add("reference");
+			fields.add("alternative");
+			fields.add("gene_symbol");
+			fields.add("variant_type");
+			fields.add("sample");
+			fields.add("pathology");
+			fields.add("population");
+			fields.add("sample_type");
+			fields.add("hgvs_dna");
+			fields.add("hgvs_protein");
+			fields.add("strand");
+			fields.add("amino_acids");
+			fields.add("exon");
+			fields.add("intron");
+			fields.add("num_genes");
+			fields.add("allele_num");
+			fields.add("filters");
+			fields.add("confidence");
+			fields.add("zygosity");
+			fields.add("read_depth");
+			fields.add("allelic_depth_ref");
+			fields.add("allelic_depth_alt");
+			fields.add("allelic_depth_proportion_ref");
+			fields.add("allelic_depth_proportion_alt");
+			fields.add("consequence_highest");
+			fields.add("consequence");
+			fields.add("impact");
+			fields.add("local_af");
+			fields.add("local_ac");
+			fields.add("local_het");
+			fields.add("local_hom");
+			fields.add("local_pathologies");
+			fields.add("feature_id");
+			fields.add("biotype");
+			fields.add("variant_of_interest");
+			fields.add("gene_of_interest");
+			fields.add("sample_of_interest");
+			fields.add("evaluation");
+			fields.add("num_evaluated_as_type_1");
+			fields.add("num_evaluated_as_type_2");
+			fields.add("num_evaluated_as_type_3");
+			fields.add("num_evaluated_as_type_4");
+			fields.add("num_evaluated_as_type_5");
+			fields.add("check_insilico");
+			fields.add("reporting");
+			fields.add("check_validated_variant");
+			fields.add("check_somatic_variant");
+			fields.add("check_segregation");
+		}else if (variantCaller == VariantCaller.SV){
+			fields.add("chr");
+			fields.add("pos");
+			fields.add("sv_start");
+			fields.add("sv_end");
+			fields.add("length");
+			fields.add("reference");
+			fields.add("alternative");
+			fields.add("gene_symbol");
+			fields.add("variant_type");
+			fields.add("sv_type");
+			fields.add("sample");
+			fields.add("pathology");
+			fields.add("population");
+			fields.add("sample_type");
+			fields.add("cnv_nexons");
+			fields.add("num_genes");
+			fields.add("dbvar_event");
+			fields.add("promoters");
+			fields.add("dbvar_variant");
+			fields.add("dbvar_status");
+			fields.add("tad_coordinates");
+			fields.add("encode_experiments");
+			fields.add("cosmic_cnv_id");
+			fields.add("cosmic_cnv_mut_typ");
+			fields.add("gc_content_left");
+			fields.add("gc_content_right");
+			fields.add("repeats_type_left");
+			fields.add("repeats_coord_left");
+			fields.add("repeats_type_right");
+			fields.add("repeats_coord_right");
+			fields.add("nearest_ss_dist");
+			fields.add("nearest_ss_type");
+			fields.add("seg_dup_left");
+			fields.add("seg_dup_right");
+			fields.add("gap_left");
+			fields.add("gap_right");
+			fields.add("encode_blacklist_characteristics_left");
+			fields.add("encode_blacklist_left");
+			fields.add("encode_blacklist_characteristics_right");
+			fields.add("encode_blacklist_right");
+			fields.add("filters");
+			fields.add("confidence");
+			fields.add("num_hom_overlap");
+			fields.add("num_het_overlap");
+			fields.add("ratio_het_hom_overlap");
+			fields.add("ratio_het_total_overlap");
+			fields.add("num_total_cohort");
+			fields.add("compound_het");
+			fields.add("cnv_read_ratio");
+			fields.add("zygosity");
+			fields.add("annotsv_ranking");
+			fields.add("annotsv_ranking_criteria");
+			fields.add("local_af");
+			fields.add("local_ac");
+			fields.add("local_het");
+			fields.add("local_hom");
+			fields.add("local_pathologies");
+			fields.add("ddd_del_if");
+			fields.add("ddd_dup_if");
+			fields.add("dgv_gain_if");
+			fields.add("dgv_loss_if");
+			fields.add("imh_af");
+			fields.add("p3_1000g_sv_af");
+			fields.add("gnomad_sv_id");
+			fields.add("gnomad_sv_an");
+			fields.add("gnomad_sv_het");
+			fields.add("gnomad_sv_nhomalt");
+			fields.add("gnomad_sv_af");
+			fields.add("gnomad_sv_af_grpmax");
+			fields.add("gnomad_sv_id_others");
+			fields.add("feature_id");
+			fields.add("uniprot_isoform");
+			fields.add("mane_select");
+			fields.add("sv_cds_length");
+			fields.add("sv_tx_length");
+			fields.add("sv_location");
+			fields.add("sv_location_cds");
+			fields.add("sv_frame_shift");
+			fields.add("acmg_genes");
+			fields.add("exac_missense_score");
+			fields.add("exac_synonymous_score");
+			fields.add("gnomad_lof_pLI");
+			fields.add("gnomad_lof_pRec");
+			fields.add("gnomad_lof_pNull");
+			fields.add("exac_del_score");
+			fields.add("exac_dup_score");
+			fields.add("exac_cnv_score");
+			fields.add("exac_cnv_flag");
+			fields.add("rvis_percentile_evs");
+			fields.add("lof_fdr_exac");
+			fields.add("rvis_percentile_exac");
+			fields.add("gdi_phred");
+			fields.add("loftool_score");
+			fields.add("essential_gene");
+			fields.add("gene_indispensability_pred");
+			fields.add("haploinsufficiency");
+			fields.add("haploinsufficiency_ghis");
+			fields.add("recessive_probability");
+			fields.add("clingen_haploinsufficiency_score");
+			fields.add("omim_phenotypes");
+			fields.add("omim_inheritance");
+			fields.add("omim_morbidgenes");
+			fields.add("omim_morbidgenes_candidates");
+			fields.add("ddd_status");
+			fields.add("ddd_mode");
+			fields.add("ddd_consequence");
+			fields.add("ddd_disease");
+			fields.add("ddd_pmids");
+			fields.add("ddd_haploinsufficiency");
+			fields.add("variant_of_interest");
+			fields.add("gene_of_interest");
+			fields.add("sample_of_interest");
+			fields.add("evaluation");
+			fields.add("num_evaluated_as_type_1");
+			fields.add("num_evaluated_as_type_2");
+			fields.add("num_evaluated_as_type_3");
+			fields.add("num_evaluated_as_type_4");
+			fields.add("num_evaluated_as_type_5");
+			fields.add("check_insilico");
+			fields.add("reporting");
+			fields.add("check_validated_variant");
+			fields.add("check_somatic_variant");
+			fields.add("check_segregation");
+		}else if (variantCaller == VariantCaller.MUTECT){
+			fields.add("chr");
+			fields.add("pos");
+			fields.add("length");
+			fields.add("reference");
+			fields.add("alternative");
+			fields.add("gene_symbol");
+			fields.add("variant_type");
+			fields.add("sample");
+			fields.add("pathology");
+			fields.add("population");
+			fields.add("sample_type");
+			fields.add("hgvs_dna");
+			fields.add("hgvs_protein");
+			fields.add("strand");
+			fields.add("amino_acids");
+			fields.add("exon");
+			fields.add("intron");
+			fields.add("num_genes");
+			fields.add("allele_num");
+			fields.add("filters");
+			fields.add("confidence");
+			fields.add("event_count");
+			fields.add("haplotype_count");
+			fields.add("max_events_distance");
+			fields.add("min_events_distance");
+			fields.add("normal_lod_score");
+			fields.add("tumor_lod_score");
+			fields.add("pon_count");
+			fields.add("allele_fraction_tumor");
+			fields.add("fraction_oxog");
+			fields.add("alternative_F1R2");
+			fields.add("alternative_F2R1");
+			fields.add("reference_F1R2");
+			fields.add("reference_F2R1");
+			fields.add("phasing_haplotype");
+			fields.add("phasing_id");
+			fields.add("quality_score_sum_ref");
+			fields.add("quality_score_sum_alt");
+			fields.add("contamination_quality");
+			fields.add("germline_quality");
+			fields.add("median_base_quality_alt");
+			fields.add("median_base_quality_ref");
+			fields.add("median_fragment_length_alt");
+			fields.add("median_fragment_length_ref");
+			fields.add("median_mapping_quality_alt");
+			fields.add("median_mapping_quality_ref");
+			fields.add("median_pos");
+			fields.add("n_count");
+			fields.add("neg_artifact_lod");
+			fields.add("original_contig_match");
+			fields.add("pop_af");
+			fields.add("read_orientation_quality");
+			fields.add("sequencing_quality");
+			fields.add("str_quality");
+			fields.add("strand_bias_quality");
+			fields.add("symmetric_odds_ratio");
+			fields.add("unique_alt_read_count");
+			fields.add("zygosity");
+			fields.add("read_depth");
+			fields.add("allelic_depth_ref");
+			fields.add("allelic_depth_alt");
+			fields.add("allelic_depth_proportion_ref");
+			fields.add("allelic_depth_proportion_alt");
+			fields.add("consequence_highest");
+			fields.add("consequence");
+			fields.add("impact");
+			fields.add("clinvar_sci");
+			fields.add("consensus_prediction");
+			fields.add("consensus_prediction_missense");
+			fields.add("consensus_prediction_splicing");
+			fields.add("am_class");
+			fields.add("primateai_pred");
+			fields.add("mutationtaster_pred");
+			fields.add("aloft_pred");
+			fields.add("bayesdel_addaf_pred");
+			fields.add("carol_pred");
+			fields.add("clinpred_pred");
+			fields.add("condel_pred");
+			fields.add("consensusvep_cvep");
+			fields.add("deogen2_pred");
+			fields.add("eve_class");
+			fields.add("esm1b_pred");
+			fields.add("list-s2_pred");
+			fields.add("m-cap_pred");
+			fields.add("metalr_pred");
+			fields.add("metarnn_pred");
+			fields.add("metasvm_pred");
+			fields.add("mutpred2_pred");
+			fields.add("mutationassessor_pred");
+			fields.add("provean_pred");
+			fields.add("polyphen2_hdiv_pred");
+			fields.add("sift4g_pred");
+			fields.add("sift_pred");
+			fields.add("fathmm-xf_coding_pred");
+			fields.add("cadd_phred");
+			fields.add("dann_score");
+			fields.add("gmvp_score");
+			fields.add("gpn_msa_score");
+			fields.add("mpc_score");
+			fields.add("mutformer_score");
+			fields.add("mutscore_score");
+			fields.add("mvp_score");
+			fields.add("phactboost_score");
+			fields.add("revel");
+			fields.add("remm");
+			fields.add("varity_r_score");
+			fields.add("vest4_score");
+			fields.add("promoterai_promoterai");
+			fields.add("spliceai_pred_ds_ag");
+			fields.add("spliceai_pred_ds_al");
+			fields.add("spliceai_pred_ds_dg");
+			fields.add("spliceai_pred_ds_dl");
+			fields.add("pangolin_gain_score");
+			fields.add("pangolin_loss_score");
+			fields.add("mlcsplice_mlcsplice_score");
+			fields.add("maxentscan_diff");
+			fields.add("ada_score");
+			fields.add("rf_score");
+			fields.add("local_af");
+			fields.add("local_ac");
+			fields.add("local_het");
+			fields.add("local_hom");
+			fields.add("local_pathologies");
+			fields.add("gnomadg_ac");
+			fields.add("gnomadg_af");
+			fields.add("gnomadg_nhomalt");
+			fields.add("gnomade_ac");
+			fields.add("gnomade_af");
+			fields.add("gnomade_nhomalt");
+			fields.add("feature_id");
+			fields.add("mane_select");
+			fields.add("uniprot_isoform");
+			fields.add("cosmic_id");
+			fields.add("biotype");
+			fields.add("gnomad_lof_oe_ci_upper");
+			fields.add("gnomad_lof_pLI");
+			fields.add("haploinsufficiency");
+			fields.add("clingen_haploinsufficiency_score");
+			fields.add("recessive_probability");
+			fields.add("variant_of_interest");
+			fields.add("gene_of_interest");
+			fields.add("sample_of_interest");
+			fields.add("evaluation");
+			fields.add("num_evaluated_as_type_1");
+			fields.add("num_evaluated_as_type_2");
+			fields.add("num_evaluated_as_type_3");
+			fields.add("num_evaluated_as_type_4");
+			fields.add("num_evaluated_as_type_5");
+			fields.add("check_insilico");
+			fields.add("reporting");
+			fields.add("check_validated_variant");
+			fields.add("check_somatic_variant");
+			fields.add("check_segregation");
+		}else if (variantCaller == VariantCaller.TORRENT){
+			fields.add("chr");
+			fields.add("pos");
+			fields.add("length");
+			fields.add("reference");
+			fields.add("alternative");
+			fields.add("gene_symbol");
+			fields.add("variant_type");
+			fields.add("sample");
+			fields.add("pathology");
+			fields.add("population");
+			fields.add("sample_type");
+			fields.add("hgvs_dna");
+			fields.add("hgvs_protein");
+			fields.add("strand");
+			fields.add("amino_acids");
+			fields.add("exon");
+			fields.add("intron");
+			fields.add("num_genes");
+			fields.add("allele_num");
+			fields.add("filters");
+			fields.add("confidence");
+			fields.add("test_messy_reads_pval");
+			fields.add("test_messy_reads_pred");
+			fields.add("test_messy_end_prop");
+			fields.add("test_messy_end_pred");
+			fields.add("test_low_phred_score_mean");
+			fields.add("test_low_phred_score_median");
+			fields.add("test_low_phred_score_prop");
+			fields.add("test_low_phred_score_pred");
+			fields.add("test_low_mapqv_value_mean");
+			fields.add("test_low_mapqv_value_median");
+			fields.add("test_low_mapqv_value_prop");
+			fields.add("test_low_mapqv_value_pred");
+			fields.add("test_strand_bias_pval");
+			fields.add("test_strand_bias_pred");
+			fields.add("test_under_influence_of_homopolymer");
+			fields.add("test_likely_caused_by_homopolymer");
+			fields.add("test_number_of_alternatives");
+			fields.add("test_not_in_all_amplicons");
+			fields.add("test_in_repeat");
+			fields.add("zygosity");
+			fields.add("read_depth");
+			fields.add("allelic_depth_ref");
+			fields.add("allelic_depth_alt");
+			fields.add("allelic_depth_proportion_ref");
+			fields.add("allelic_depth_proportion_alt");
+			fields.add("consequence_highest");
+			fields.add("consequence");
+			fields.add("impact");
+			fields.add("clinvar_clnsig");
+			fields.add("consensus_prediction");
+			fields.add("consensus_prediction_missense");
+			fields.add("consensus_prediction_splicing");
+			fields.add("am_class");
+			fields.add("primateai_pred");
+			fields.add("mutationtaster_pred");
+			fields.add("aloft_pred");
+			fields.add("bayesdel_addaf_pred");
+			fields.add("carol_pred");
+			fields.add("clinpred_pred");
+			fields.add("condel_pred");
+			fields.add("consensusvep_cvep");
+			fields.add("deogen2_pred");
+			fields.add("eve_class");
+			fields.add("esm1b_pred");
+			fields.add("list-s2_pred");
+			fields.add("m-cap_pred");
+			fields.add("metalr_pred");
+			fields.add("metarnn_pred");
+			fields.add("metasvm_pred");
+			fields.add("mutpred2_pred");
+			fields.add("mutationassessor_pred");
+			fields.add("provean_pred");
+			fields.add("polyphen2_hdiv_pred");
+			fields.add("sift4g_pred");
+			fields.add("sift_pred");
+			fields.add("fathmm-xf_coding_pred");
+			fields.add("cadd_phred");
+			fields.add("dann_score");
+			fields.add("gmvp_score");
+			fields.add("gpn_msa_score");
+			fields.add("mpc_score");
+			fields.add("mutformer_score");
+			fields.add("mutscore_score");
+			fields.add("mvp_score");
+			fields.add("phactboost_score");
+			fields.add("revel");
+			fields.add("remm");
+			fields.add("varity_r_score");
+			fields.add("vest4_score");
+			fields.add("promoterai_promoterai");
+			fields.add("spliceai_pred_ds_ag");
+			fields.add("spliceai_pred_ds_al");
+			fields.add("spliceai_pred_ds_dg");
+			fields.add("spliceai_pred_ds_dl");
+			fields.add("pangolin_gain_score");
+			fields.add("pangolin_loss_score");
+			fields.add("mlcsplice_mlcsplice_score");
+			fields.add("maxentscan_diff");
+			fields.add("ada_score");
+			fields.add("rf_score");
+			fields.add("local_af");
+			fields.add("local_ac");
+			fields.add("local_het");
+			fields.add("local_hom");
+			fields.add("local_pathologies");
+			fields.add("gnomadg_ac");
+			fields.add("gnomadg_af");
+			fields.add("gnomadg_nhomalt");
+			fields.add("gnomade_ac");
+			fields.add("gnomade_af");
+			fields.add("gnomade_nhomalt");
+			fields.add("feature_id");
+			fields.add("mane_select");
+			fields.add("uniprot_isoform");
+			fields.add("cosmic_id");
+			fields.add("biotype");
+			fields.add("gnomad_lof_oe_ci_upper");
+			fields.add("gnomad_lof_pLI");
+			fields.add("haploinsufficiency");
+			fields.add("clingen_haploinsufficiency_score");
+			fields.add("recessive_probability");
+			fields.add("variant_of_interest");
+			fields.add("gene_of_interest");
+			fields.add("sample_of_interest");
+			fields.add("evaluation");
+			fields.add("num_evaluated_as_type_1");
+			fields.add("num_evaluated_as_type_2");
+			fields.add("num_evaluated_as_type_3");
+			fields.add("num_evaluated_as_type_4");
+			fields.add("num_evaluated_as_type_5");
+			fields.add("check_insilico");
+			fields.add("reporting");
+			fields.add("check_validated_variant");
+			fields.add("check_somatic_variant");
+			fields.add("check_segregation");
+		}else {
+			fields.add("chr");
+			fields.add("pos");
+			fields.add("length");
+			fields.add("reference");
+			fields.add("alternative");
+			fields.add("gene_symbol");
+			fields.add("variant_type");
+			fields.add("sample");
+			fields.add("pathology");
+			fields.add("population");
+			fields.add("sample_type");
+			fields.add("hgvs_dna");
+			fields.add("hgvs_protein");
+			fields.add("strand");
+			fields.add("amino_acids");
+			fields.add("exon");
+			fields.add("intron");
+			fields.add("num_genes");
+			fields.add("allele_num");
+			fields.add("filters");
+			fields.add("confidence");
+			fields.add("zygosity");
+			fields.add("read_depth");
+			fields.add("allelic_depth_ref");
+			fields.add("allelic_depth_alt");
+			fields.add("allelic_depth_proportion_ref");
+			fields.add("allelic_depth_proportion_alt");
+			fields.add("impact");
+			fields.add("consequence_highest");
+			fields.add("consequence");
+			fields.add("clinvar_clnsig");
+			fields.add("consensus_prediction");
+			fields.add("consensus_prediction_missense");
+			fields.add("consensus_prediction_splicing");
+			fields.add("am_class");
+			fields.add("primateai_pred");
+			fields.add("mutationtaster_pred");
+			fields.add("aloft_pred");
+			fields.add("bayesdel_addaf_pred");
+			fields.add("carol_pred");
+			fields.add("clinpred_pred");
+			fields.add("condel_pred");
+			fields.add("consensusvep_cvep");
+			fields.add("deogen2_pred");
+			fields.add("eve_class");
+			fields.add("esm1b_pred");
+			fields.add("list-s2_pred");
+			fields.add("m-cap_pred");
+			fields.add("metalr_pred");
+			fields.add("metarnn_pred");
+			fields.add("metasvm_pred");
+			fields.add("mutpred2_pred");
+			fields.add("mutationassessor_pred");
+			fields.add("provean_pred");
+			fields.add("polyphen2_hdiv_pred");
+			fields.add("sift4g_pred");
+			fields.add("sift_pred");
+			fields.add("fathmm-xf_coding_pred");
+			fields.add("cadd_phred");
+			fields.add("dann_score");
+			fields.add("gmvp_score");
+			fields.add("gpn_msa_score");
+			fields.add("mpc_score");
+			fields.add("mutformer_score");
+			fields.add("mutscore_score");
+			fields.add("mvp_score");
+			fields.add("phactboost_score");
+			fields.add("revel");
+			fields.add("remm");
+			fields.add("varity_r_score");
+			fields.add("vest4_score");
+			fields.add("promoterai_promoterai");
+			fields.add("spliceai_pred_ds_ag");
+			fields.add("spliceai_pred_ds_al");
+			fields.add("spliceai_pred_ds_dg");
+			fields.add("spliceai_pred_ds_dl");
+			fields.add("pangolin_gain_score");
+			fields.add("pangolin_loss_score");
+			fields.add("mlcsplice_mlcsplice_score");
+			fields.add("maxentscan_diff");
+			fields.add("ada_score");
+			fields.add("rf_score");
+			fields.add("local_af");
+			fields.add("local_ac");
+			fields.add("local_het");
+			fields.add("local_hom");
+			fields.add("local_pathologies");
+			fields.add("gnomade_ac_grpmax");
+			fields.add("gnomade_af_grpmax");
+			fields.add("gnomade_nhomalt_grpmax");
+			fields.add("gnomade_ac");
+			fields.add("gnomade_af");
+			fields.add("gnomade_nhomalt");
+			fields.add("gnomadg_ac_grpmax");
+			fields.add("gnomadg_af_grpmax");
+			fields.add("gnomadg_nhomalt_grpmax");
+			fields.add("gnomadg_ac");
+			fields.add("gnomadg_af");
+			fields.add("gnomadg_nhomalt");
+			fields.add("feature_id");
+			fields.add("mane_select");
+			fields.add("uniprot_isoform");
+			fields.add("cosmic_id");
+			fields.add("biotype");
+			fields.add("gnomad_lof_oe_ci_upper");
+			fields.add("gnomad_lof_pLI");
+			fields.add("haploinsufficiency");
+			fields.add("clingen_haploinsufficiency_score");
+			fields.add("recessive_probability");
+			fields.add("variant_of_interest");
+			fields.add("gene_of_interest");
+			fields.add("sample_of_interest");
+			fields.add("evaluation");
+			fields.add("num_evaluated_as_type_1");
+			fields.add("num_evaluated_as_type_2");
+			fields.add("num_evaluated_as_type_3");
+			fields.add("num_evaluated_as_type_4");
+			fields.add("num_evaluated_as_type_5");
+			fields.add("check_insilico");
+			fields.add("reporting");
+			fields.add("check_validated_variant");
+			fields.add("check_somatic_variant");
+			fields.add("check_segregation");
+		}
 		User.saveDefaultSettings(name, Settings.DEFAULT_COLUMNS, fields);
 	}
 	
@@ -507,12 +946,12 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 		if (url.contains("$")){
 			String pathology = "unknown";
 			try{
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT pathology "
-						+ "FROM projects "
-						+ "JOIN pathologies USING (pathology_id) "
-						+ "JOIN projects_analyses USING (project_id) "
-						+ "WHERE analysis = '"+name+"' AND sample = '"+sample+"'")) {
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER,
+						"SELECT "+Field.pathology.getQuerySelectName(this, false)+" "
+						+ Table.from(Suffix.projects)+" "
+						+ Table.join(Suffix.pathologies)
+						+ Table.join(Suffix.projects_analyses)
+						+ "WHERE "+Field.analysis.getQueryWhereName(this, false)+" = '"+name+"' AND "+Field.sample.getQueryWhereName(this, false)+" = '"+sample+"'")) {
 					if (res.next()) pathology = res.getString(1);
 				}
 			}catch(Exception ex){
@@ -524,11 +963,11 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 			String population = "unknown";
 			try{
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT population "
-						+ "FROM projects "
-						+ "JOIN populations USING (population_id) "
-						+ "JOIN projects_analyses USING (project_id) "
-						+ "WHERE analysis = '"+name+"' AND sample = '"+sample+"'")) {
+						"SELECT "+Field.population.getQuerySelectName(this, false)+" "
+						+ Table.from(Suffix.projects)+" "
+						+ Table.join(Suffix.populations)
+						+ Table.join(Suffix.projects_analyses)
+						+ "WHERE "+Field.analysis.getQueryWhereName(this, false)+" = '"+name+"' AND "+Field.sample.getQueryWhereName(this, false)+" = '"+sample+"'")) {
 					if (res.next()) population = res.getString(1);
 				}
 			}catch(Exception ex){
@@ -560,11 +999,11 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 			String pathology = "unknown";
 			try{
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT pathology "
-						+ "FROM projects "
-						+ "JOIN pathologies USING (pathology_id) "
-						+ "JOIN projects_analyses USING (project_id) "
-						+ "WHERE analysis = '"+name+"' AND sample = '"+sample+"'")) {
+						"SELECT "+Field.pathology.getQuerySelectName(this, false)+" "
+						+ Table.from(Suffix.projects)+" "
+						+ Table.join(Suffix.pathologies)
+						+ Table.join(Suffix.projects_analyses)
+						+ "WHERE "+Field.analysis.getQueryWhereName(this, false)+" = '"+name+"' AND "+Field.sample.getQueryWhereName(this, false)+" = '"+sample+"'")) {
 					if (res.next()) pathology = res.getString(1);
 				}
 			}catch(Exception ex){
@@ -576,11 +1015,11 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 			String population = "unknown";
 			try{
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT population "
-						+ "FROM projects "
-						+ "JOIN populations USING (population_id) "
-						+ "JOIN projects_analyses USING (project_id) "
-						+ "WHERE analysis = '"+name+"' AND sample = '"+sample+"'")) {
+						"SELECT "+Field.population.getQuerySelectName(this, false)+" "
+						+ Table.from(Suffix.projects)+" "
+						+ Table.join(Suffix.populations)
+						+ Table.join(Suffix.projects_analyses)
+						+ "WHERE "+Field.analysis.getQueryWhereName(this, false)+" = '"+name+"' AND "+Field.sample.getQueryWhereName(this, false)+" = '"+sample+"'")) {
 					if (res.next()) population = res.getString(1);
 				}
 			}catch(Exception ex){
@@ -606,12 +1045,13 @@ public class AnalysisFull extends Analysis implements Comparable<Analysis> {
 	
 	public static List<AnalysisFull> getAvailableAnalyses() throws Exception {
 		List<AnalysisFull> analyses = new ArrayList<AnalysisFull>();
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * FROM analyses ORDER BY ordering")) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * "+Table.from(Suffix.analyses)+" ORDER BY ordering")) {
 			while (res.next()){
 				analyses.add(new AnalysisFull(res));
 			}
 		}
 		return analyses;
 	}
+	
 
 }

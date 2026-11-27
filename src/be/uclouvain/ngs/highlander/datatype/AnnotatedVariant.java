@@ -34,10 +34,14 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Parameters;
@@ -50,21 +54,23 @@ import be.uclouvain.ngs.highlander.database.Field.Annotation;
 import be.uclouvain.ngs.highlander.database.Field.FitCons;
 import be.uclouvain.ngs.highlander.database.Field.ImpactPrediction;
 import be.uclouvain.ngs.highlander.database.Field.JSon;
-import be.uclouvain.ngs.highlander.database.Field.SplicingPrediction;
+import be.uclouvain.ngs.highlander.database.Field.Pathogenicity;
 import be.uclouvain.ngs.highlander.database.Field.Tag;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.DBMS;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.AnnotationCategory;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull.VariantCaller;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.Effect;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.Impact;
 import be.uclouvain.ngs.highlander.datatype.SNPEffect.Input;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.Zygosity;
+import be.uclouvain.ngs.highlander.datatype.Variant.Impact;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
+import be.uclouvain.ngs.highlander.datatype.Variant.Zygosity;
 
 public class AnnotatedVariant {
-
+	
 	/**
 	 * Use for performance optimization
 	 */
@@ -77,17 +83,25 @@ public class AnnotatedVariant {
 	
 	protected final HighlanderDatabase DB;
 	protected final AnalysisFull analysis;
+	protected final Reference reference;
+	protected final AnnotationCategory category;
+	protected final List<Field> availableFields;
 
 	protected final Map<Field,Object> entries = new LinkedHashMap<Field, Object>();
 	protected boolean exist = true;
 
+	private final List<VEP> vep_csq = new ArrayList<VEP>();
+	
 	private final List<SNPEffect> other_transcripts_snpeff = new ArrayList<SNPEffect>();
 	private int altIdx = -1;
 
 	public AnnotatedVariant(AnalysisFull analysis){
 		DB = Highlander.getDB();
 		this.analysis = analysis;
-		for (Field field : Field.getAvailableFields(analysis, false)){
+		this.reference = analysis.getReference();
+		this.category = null;
+		this.availableFields = Field.getAvailableFields(analysis, false);
+		for (Field field : availableFields){
 			if (field.getFieldClass() == Boolean.class){
 				entries.put(field, false);
 			}else{
@@ -96,6 +110,21 @@ public class AnnotatedVariant {
 		}
 	}
 
+	public AnnotatedVariant(Reference reference, AnnotationCategory fieldsToInclude){
+		DB = Highlander.getDB();
+		this.reference = reference;
+		this.analysis = null;
+		this.category = fieldsToInclude;
+		this.availableFields = Field.getAvailableFields(fieldsToInclude, false);
+		for (Field field : availableFields){
+			if (field.getFieldClass() == Boolean.class){
+				entries.put(field, false);
+			}else{
+				entries.put(field, null);
+			}
+		}
+	}
+	
 	/**
 	 * copy constructor
 	 * 
@@ -104,8 +133,14 @@ public class AnnotatedVariant {
 	public AnnotatedVariant(AnnotatedVariant annotatedVariant) {
 		this.DB = annotatedVariant.DB; 
 		this.analysis = annotatedVariant.analysis;
+		this.reference = annotatedVariant.reference;
+		this.category = annotatedVariant.category;
+		this.availableFields = new ArrayList<>(annotatedVariant.availableFields);
 		for (Field f : annotatedVariant.entries.keySet()) {
 			this.entries.put(f, annotatedVariant.entries.get(f));
+		}
+		for (VEP csq : annotatedVariant.vep_csq) {
+			this.vep_csq.add(csq);
 		}
 		for (SNPEffect eff : annotatedVariant.other_transcripts_snpeff) {
 			this.other_transcripts_snpeff.add(eff);
@@ -114,86 +149,20 @@ public class AnnotatedVariant {
 		this.altIdx = annotatedVariant.altIdx;
 	}
 	
-	public void fetchAllAnnotations(long variant_sample_id) throws Exception {
-		Set<Field> fields = new HashSet<>();
-		StringBuilder query = new StringBuilder();
-		query.append("SELECT ");
-		for (Field field : Field.getAvailableFields(analysis, false)){
-			fields.add(field);
-			query.append(field.getQuerySelectName(analysis, true)+", ");
-		}
-		query.delete(query.length()-2, query.length());
-		query.append(" FROM "+analysis.getFromSampleAnnotations());		
-		query.append(analysis.getJoinStaticAnnotations());		
-		query.append(analysis.getJoinCustomAnnotations());		
-		query.append(analysis.getJoinGeneAnnotations());		
-		query.append(analysis.getJoinProjects());		
-		query.append(analysis.getJoinPathologies());		
-		query.append(analysis.getJoinPopulations());		
-		query.append(analysis.getJoinAlleleFrequencies());		
-		query.append(analysis.getJoinUserAnnotationsEvaluations());		
-		query.append(analysis.getJoinUserAnnotationsNumEvaluations());		
-		query.append(analysis.getJoinUserAnnotationsVariantsPrivate());		
-		query.append(analysis.getJoinUserAnnotationsVariantsPublic());		
-		query.append(analysis.getJoinUserAnnotationsGenesPrivate());		
-		query.append(analysis.getJoinUserAnnotationsGenesPublic());		
-		query.append(analysis.getJoinUserAnnotationsSamplesPrivate());		
-		query.append(analysis.getJoinUserAnnotationsSamplesPublic());		
-		query.append("WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, true)+" = " + variant_sample_id);
-		try (Results res = DB.select(Schema.HIGHLANDER, query.toString(), false)) {
-			if (res.next()){
-				extractFromSqlResultSet(this, res, fields);
-			}else{
-				throw new Exception("No "+analysis+" variant found with id " + variant_sample_id);
-			}
-		}
-	}
-
-	public void fetchStaticAndGeneAnnotations(long variant_static_id) throws Exception {
-		Set<Field> fields = new HashSet<>();
-		StringBuilder query = new StringBuilder();
-		query.append("SELECT ");
-		for (Field field : Field.getAvailableFields(analysis, false)){
-			if (field.getTable(analysis).equals(analysis.getTableStaticAnnotations()) || field.getTable(analysis).equals(analysis.getTableGeneAnnotations())) {
-				fields.add(field);
-				query.append(field.getQuerySelectName(analysis, false)+", ");
-			}
-		}
-		query.delete(query.length()-2, query.length());
-		query.append(" FROM "+analysis.getFromStaticAnnotations());		
-		query.append(analysis.getJoinGeneAnnotations());		
-		query.append("WHERE "+Field.variant_static_id.getQueryWhereName(analysis, false)+" = " + variant_static_id);
-		try (Results res = DB.select(Schema.HIGHLANDER, query.toString(), false)) {
-			if (res.next()){
-				extractFromSqlResultSet(this, res, fields);
-			}else{
-				throw new Exception("No "+analysis+" variant found with id " + variant_static_id);
-			}
-		}
-	}
-	
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	public static void extractFromSqlResultSet(AnnotatedVariant variant, Results res, Set<Field> fields) throws Exception {
 		for (Field field : fields){
 			if (res.getObject(field.getName()) != null){
-				if (field.getFieldClass() == String.class){
-					variant.entries.put(field, res.getString(field.getName()));
-				}else if (field.getFieldClass() == Integer.class){
-					variant.entries.put(field, res.getInt(field.getName()));
-				}else if (field.getFieldClass() == Double.class){
-					variant.entries.put(field, res.getDouble(field.getName()));
-				}else if (field.getFieldClass() == Long.class){
-					variant.entries.put(field, res.getLong(field.getName()));
-				}else if (field.getFieldClass() == Boolean.class){					
-					variant.entries.put(field, res.getBoolean(field.getName()));
-				}else if (field.getFieldClass() == OffsetDateTime.class){					
-					variant.entries.put(field, res.getTimestamp(field.getName()));
-				}else if (field.getFieldClass().isEnum()){
-					Class cls = field.getFieldClass();
-					variant.entries.put(field, Enum.valueOf(cls, res.getString(field.getName())));
-				}else{
-					variant.entries.put(field, res.getObject(field.getName()));
-				}
+				variant.entries.put(field, switch (field.getFieldClass()) {
+				case Class<?> c when c == String.class -> res.getString(field.getName());
+				case Class<?> c when c == Integer.class -> res.getInt(field.getName());
+				case Class<?> c when c == Double.class -> res.getDouble(field.getName());
+				case Class<?> c when c == Long.class -> res.getLong(field.getName());
+				case Class<?> c when c == Boolean.class -> res.getBoolean(field.getName());
+				case Class<?> c when c == OffsetDateTime.class -> res.getTimestamp(field.getName());
+				case Class<?> c when c.isEnum() -> Enum.valueOf((Class) c, res.getString(field.getName()));
+				default -> res.getObject(field.getName());
+				});
 			}
 		}
 	}
@@ -208,19 +177,19 @@ public class AnnotatedVariant {
 	 * @return all variant parsed from the VCF line (one variant per alternative allele per gene spanning the variant)
 	 * @throws Exception
 	 */
-	public List<AnnotatedVariant> setAllAnnotations(String[] vcfHeader, String[] vcfLine, int projectId, AlamutParser alamut, boolean silent) throws Exception {
+	public List<AnnotatedVariant> setAllAnnotations(String[] vcfHeader, String[] csqHeader, String[] vcfLine, int projectId, AlamutParser alamut, boolean silent) throws Exception {
 		setProject(projectId);
-		return setAllAnnotations(vcfHeader, vcfLine, (String)entries.get(Field.sample), alamut, silent);
+		return setAllAnnotations(vcfHeader, csqHeader, vcfLine, (String)entries.get(Field.sample), alamut, silent);
 	}
 
 	//method without alamut parameter
-	public List<AnnotatedVariant> setAllAnnotations(String[] vcfHeader, String[] vcfLine, int projectId, boolean silent) throws Exception {
-		return setAllAnnotations(vcfHeader, vcfLine, projectId, null, silent);
+	public List<AnnotatedVariant> setAllAnnotations(String[] vcfHeader, String[] csqHeader, String[] vcfLine, int projectId, boolean silent) throws Exception {
+		return setAllAnnotations(vcfHeader, csqHeader, vcfLine, projectId, null, silent);
 	}
 
 	//method without alamut parameter
-	public List<AnnotatedVariant> setAllAnnotations(String[] vcfHeader, String[] vcfLine, String sample, boolean silent) throws Exception {
-		return setAllAnnotations(vcfHeader, vcfLine, sample, null, silent);
+	public List<AnnotatedVariant> setAllAnnotations(String[] vcfHeader, String[] csqHeader, String[] vcfLine, String sample, boolean silent) throws Exception {
+		return setAllAnnotations(vcfHeader, csqHeader, vcfLine, sample, null, silent);
 	}
 	
 	/**
@@ -240,14 +209,111 @@ public class AnnotatedVariant {
 	 * @return all variant parsed from the VCF line (one variant per alternative allele per gene spanning the variant)
 	 * @throws Exception
 	 */
-	public List<AnnotatedVariant> setAllAnnotations(String[] vcfHeader, String[] vcfLine, String sample, AlamutParser alamut, boolean silent) throws Exception {
+	public List<AnnotatedVariant> setAllAnnotations(String[] vcfHeader, String[] csqHeader, String[] vcfLine, String sample, AlamutParser alamut, boolean silent) throws Exception {
 		List<AnnotatedVariant> list = new ArrayList<>();
 		boolean alamutNext = false;
 		int numAlleles = vcfLine[4].split(",").length;					
 		for (int altIdx=0 ; altIdx < numAlleles ; altIdx++){
 			AnnotatedVariant va = new AnnotatedVariant(this);
 			long t = System.currentTimeMillis();
-			va.setVCFLine(vcfHeader, vcfLine, altIdx, sample, silent);
+			va.setVCFLine(vcfHeader, csqHeader, vcfLine, altIdx, sample, silent);
+			time.put(Annotation.VCF, time.get(Annotation.VCF)+(System.currentTimeMillis()-t));
+			t = System.currentTimeMillis();
+			if (va.exist()) {
+				Variant variant = new Variant(
+						(String)va.getValue(Field.chr), 
+						(int)va.getValue(Field.pos), 
+						(int)va.getValue(Field.length), 
+						(String)va.getValue(Field.reference), 
+						(String)va.getValue(Field.alternative), 
+						(VariantType)va.getValue(Field.variant_type));
+				//Removing VEP annotations that don't match alternative allele
+				String vepAlt = variant.getAlternativeChangedNucleotides();
+				for (Iterator<VEP> it = va.vep_csq.iterator(); it.hasNext(); ) {
+					VEP csq = it.next();
+					if (variant.getVariantType() == VariantType.DEL) {
+						vepAlt = "-";
+					}
+					if (!csq.get(Field.allele).equals(vepAlt)) {
+						it.remove();
+					}
+				}
+				if (va.vep_csq.isEmpty()) throw new Exception("No VEP annotation found for variant " + variant.toString() + ", allelle " + variant.getAlternative() + " (" + vepAlt + "), in VCF line: " + String.join("\t", vcfLine));
+				Set<Gene> genesAtThisPosition = new HashSet<>();
+				time.put(Annotation.HIGHLANDER, time.get(Annotation.HIGHLANDER)+(System.currentTimeMillis()-t));
+				t = System.currentTimeMillis();
+				for (VEP csq : va.vep_csq) {
+					AnnotatedVariant vg = new AnnotatedVariant(va);
+					String geneSymbol = csq.get(Field.gene_symbol);
+					Gene gene = (geneSymbol.length() > 0) 
+							? new Gene(reference, vg.getValue(Field.chr).toString(), geneSymbol, csq.get(Field.gene_ensembl), csq.get(Field.feature_id), csq.get(Field.refseq_ids), csq.get(Field.biotype)) 
+							: new Gene(reference, variant.getChromosome(), "", "", "", "", "");
+					if (geneSymbol.length() > 0) genesAtThisPosition.add(gene);
+					for (Entry<Field, Object> entry : csq.getAll(gene).entrySet()) {
+						vg.setValue(entry.getKey(), entry.getValue());
+					}
+					time.put(Annotation.COMPUTED, time.get(Annotation.COMPUTED)+(System.currentTimeMillis()-t));
+					t = System.currentTimeMillis();
+					if (vg.exist){
+						vg.setConsensusPrediction();
+						time.put(Annotation.CONSENSUS, time.get(Annotation.CONSENSUS)+(System.currentTimeMillis()-t));
+						t = System.currentTimeMillis();
+						if (alamut != null) {
+							if (alamut.checkVariantPos(vg.getValue(Field.pos).toString())){
+								if (vg.getValue(Field.gene_symbol) != null){
+									alamut.setGene(vg.getValue(Field.gene_symbol).toString());
+									vg.setAlamut(alamut);													
+								}
+							}
+						}
+						time.put(Annotation.ALAMUT, time.get(Annotation.ALAMUT)+(System.currentTimeMillis()-t));
+						t = System.currentTimeMillis();
+					}
+					list.add(vg);
+				}
+				for (AnnotatedVariant vg : list) {
+					vg.setValue(Field.num_genes, genesAtThisPosition.size());				
+				}
+				if (alamut != null) {
+					if (alamut.checkVariantPos(va.getValue(Field.pos).toString())){
+						alamutNext = true;
+					}				
+				}
+			}
+		}
+		if (alamutNext && alamut.hasNext()) alamut.nextVariant();
+		return list;
+	}
+	
+	/**
+	 * Legacy method, to use with VCF annotated with snpeff and most annotations DB available in Highlander (GONL, COSMIC, DBNSFP, etc.)
+	 * New paradigm is using VCF annotated with VEP, without annotations DB from Highlander, and using the setAllAnnotations method.
+	 * 
+	 * Set most annotations for this variant:
+	 * - VCF
+	 * - Ensembl
+	 * - SNPEff
+	 * - DBNSFP
+	 * - Annotation databases (GONL, COSMIC)
+	 * - Consensus prediction
+	 * - Alamut (if given)
+	 * 
+	 * @param vcfHeader	list of VCF headers
+	 * @param vcfLine the full VCF line describing the variant
+	 * @param sample name of the sample, needed if multiple sample headers are present.
+	 * @param alamut a parser of the alamut file. Can be set to null if not present
+	 * @return all variant parsed from the VCF line (one variant per alternative allele per gene spanning the variant)
+	 * @throws Exception
+	 */
+	@Deprecated
+	public List<AnnotatedVariant> setAllAnnotationsFromSnpeff(String[] vcfHeader, String[] vcfLine, String sample, AlamutParser alamut, boolean silent) throws Exception {
+		List<AnnotatedVariant> list = new ArrayList<>();
+		boolean alamutNext = false;
+		int numAlleles = vcfLine[4].split(",").length;					
+		for (int altIdx=0 ; altIdx < numAlleles ; altIdx++){
+			AnnotatedVariant va = new AnnotatedVariant(this);
+			long t = System.currentTimeMillis();
+			va.setVCFLine(vcfHeader, null, vcfLine, altIdx, sample, silent);
 			time.put(Annotation.VCF, time.get(Annotation.VCF)+(System.currentTimeMillis()-t));
 			t = System.currentTimeMillis();
 			//Annotation that are independant of gene
@@ -267,9 +333,9 @@ public class AnnotatedVariant {
 					(String)va.getValue(Field.reference), 
 					(String)va.getValue(Field.alternative), 
 					(VariantType)va.getValue(Field.variant_type));
-			Set<Gene> genesAtThisPosition = DBUtils.getGenesWithCanonicalTranscriptIntersect(analysis.getReference(), variant);
+			Set<Gene> genesAtThisPosition = DBUtils.getGenesWithCanonicalTranscriptIntersect(reference, variant);
 			va.entries.put(Field.num_genes, genesAtThisPosition.size());
-			if (genesAtThisPosition.isEmpty()) genesAtThisPosition.add(new Gene(analysis.getReference(), variant.getChromosome(), "", "", "", "", ""));
+			if (genesAtThisPosition.isEmpty()) genesAtThisPosition.add(new Gene(reference, variant.getChromosome(), "", "", "", "", ""));
 			time.put(Annotation.HIGHLANDER, time.get(Annotation.HIGHLANDER)+(System.currentTimeMillis()-t));
 			t = System.currentTimeMillis();
 			for (Gene gene : genesAtThisPosition) {
@@ -289,7 +355,7 @@ public class AnnotatedVariant {
 					vg.setDBNSFP(true, true, true, silent);
 					time.put(Annotation.DBNSFP, time.get(Annotation.DBNSFP)+(System.currentTimeMillis()-t));
 					t = System.currentTimeMillis();
-					vg.setConsensusPrediction(gene);
+					vg.setConsensusPrediction();
 					time.put(Annotation.CONSENSUS, time.get(Annotation.CONSENSUS)+(System.currentTimeMillis()-t));
 					t = System.currentTimeMillis();
 					if (alamut != null) {
@@ -326,7 +392,7 @@ public class AnnotatedVariant {
 		time.put(Annotation.ANNOTSV, time.get(Annotation.ANNOTSV)+(System.currentTimeMillis()-t));
 		t = System.currentTimeMillis();
 		if (!fullOnlyFields && getValue(Field.gene_symbol) != null && getValue(Field.gene_symbol).toString().length() > 0) {
-			Gene gene = new Gene(getValue(Field.transcript_ensembl).toString(), analysis.getReference(), getValue(Field.chr).toString(), false);
+			Gene gene = new Gene(getValue(Field.feature_id).toString(), reference, getValue(Field.chr).toString(), false);
 			setEnsembl(gene, silent);
 			time.put(Annotation.ENSEMBL, time.get(Annotation.ENSEMBL)+(System.currentTimeMillis()-t));
 			t = System.currentTimeMillis();
@@ -422,24 +488,12 @@ public class AnnotatedVariant {
 	}
 	
 	public void setProject(int projectId) throws Exception {
+		if (analysis == null) throw new Exception("Cannot set project id for variant linked only to a reference");
 		entries.put(Field.project_id, projectId);
-		Set<Field> fields = new HashSet<>();
-		StringBuilder query = new StringBuilder();
-		query.append("SELECT ");
-		for (Field field : Field.getAvailableFields(analysis, false)){
-			if (field.getTable(analysis).equals("projects") || field.getTable(analysis).equals("pathologies") || field.getTable(analysis).equals("populations")) {
-				fields.add(field);
-				query.append(field.getQuerySelectName(analysis, false)+", ");
-			}
-		}
-		query.delete(query.length()-2, query.length());
-		query.append(" FROM "+analysis.getFromProjects());		
-		query.append(analysis.getJoinPathologies());		
-		query.append(analysis.getJoinPopulations());		
-		query.append("WHERE "+Field.project_id.getQueryWhereName(analysis, false)+" = " + projectId);
-		try (Results res = DB.select(Schema.HIGHLANDER, query.toString(), false)) {
+		List<Field> fields = Field.getAvailableFields(analysis, Stream.of(Suffix.projects, Suffix.projects_info, Suffix.pathologies, Suffix.populations).toList(), false);
+		try (Results res = DB.select(Schema.HIGHLANDER, Table.selectFrom(fields, Stream.of(Field.project_id).toList(), analysis) + "WHERE "+Field.project_id.getQueryWhereName(analysis, false)+" = " + projectId, false)) {
 			if (res.next()){
-				extractFromSqlResultSet(this, res, fields);
+				extractFromSqlResultSet(this, res, new HashSet<>(fields));
 			}else{
 				throw new Exception("Project id " + projectId + " was not found in the database.");
 			}
@@ -450,16 +504,17 @@ public class AnnotatedVariant {
 	 * Parse a VCF line to extract variant data. 
 	 * 
 	 * @param header list of VCF headers
+	 * @param csqHeader list of VCF VEP headers
 	 * @param line the full VCF line describing the variant
 	 * @param altIdx index of the allele. First alternative allele is 0, second alternative allele is 1, etc. Do not take into account reference allele (when ref is also in a list, we use altidx+1).
 	 * @param sample name of the sample, needed if multiple sample headers are present. Can be set to null, and use sample field if {@link #setProject(int) setProject} method has been called.
 	 * @param silent set to false to get reason of non-existing variants
 	 */
-	public void setVCFLine(String[] header, String[] line, int altIdx, String sample, boolean silent){
+	public void setVCFLine(String[] header, String[] csqHeader, String[] line, int altIdx, String sample, boolean silent){
 		this.altIdx = altIdx;
 		//Build a parsing map with information from Highlander database
 		Map<String,Map<String,List<Field>>> parser = new HashMap<>(); // [VCF header] -> [VCF ID] -> [all fields linked to header->ID]
-		for (Field field : Field.getAvailableFields(analysis, false)) {
+		for (Field field : availableFields) {
 			if (field.getAnnotationCode() == Annotation.VCF) {
 				String head = (field.getAnnotationHeaders() != null) ? field.getAnnotationHeaders()[0] : "NULL";
 				if (!parser.containsKey(head)) {
@@ -516,17 +571,26 @@ public class AnnotatedVariant {
 				}
 			}else if (header[col].equalsIgnoreCase("QUAL")){
 				headerLeft--;
-				setFieldValue(parser.get("QUAL").get("NULL"), line[col], altIdx);
+				if (parser.containsKey("QUAL")) setFieldValue(parser.get("QUAL").get("NULL"), line[col], altIdx);
 			}else if (header[col].equalsIgnoreCase("FILTER")){
 				headerLeft--;
-				setFieldValue(parser.get("FILTER").get("NULL"), line[col], altIdx);
+				if (parser.containsKey("FILTER")) setFieldValue(parser.get("FILTER").get("NULL"), line[col], altIdx);
 			}else if (header[col].equalsIgnoreCase("INFO")){
 				headerLeft--;
 				String[] infos = line[col].split(";");
 				for (int i=0 ; i < infos.length ; i++){
 					if (infos[i].contains("=")) {
 						String vcfId = infos[i].split("=")[0];
-						if (vcfId.equals("ANN")) {
+						if (vcfId.equals("CSQ")) {
+							//VEP parsing
+							for (String csq : infos[i].substring("CSQ=".length()).split(",")){
+								String[] csqValues = csq.split("\\|",-1); //-1 necessary to keep empty values at the end of the array
+								for (int j=0 ; j < csqValues.length ; j++){
+									csqValues[j] = vcfUnescape(csqValues[j]);
+								}
+								vep_csq.add(new VEP(csqHeader, csqValues));
+							}
+						}else if (vcfId.equals("ANN")) {
 							//SnpEff parsing
 							parseSnpEffANN(infos[i]);							
 						}else if (infos[i].startsWith("REF-DP=")){
@@ -571,7 +635,7 @@ public class AnnotatedVariant {
 			}else if (header[col].equalsIgnoreCase(sample) || 
 					header[col].replace('_', '-').equalsIgnoreCase(sample) || 
 					header[col].equalsIgnoreCase("Unknown") || 
-					(analysis.getVariantCaller() == VariantCaller.MUTECT && header[col].equalsIgnoreCase("TUMOR")) || 
+					(analysis != null && analysis.getVariantCaller() == VariantCaller.MUTECT && header[col].equalsIgnoreCase("TUMOR")) || 
 					headerLeft == 1){
 				String[] format = line[col].split(":");
 				//First, get DP because it's needed to compute allelic_proprotions for LifeScope and Torrent Caller
@@ -656,9 +720,40 @@ public class AnnotatedVariant {
 				}
 			}
 		}
+		if (entries.get(Field.length) == null) exist = false; //probably a SV in a non-SV VCF like "chr1	1388644	.	N	<DEL>	.	.	."
 		//For VCF with multiple samples, if alt allele is not present for current sample, 
 		//if (entries.get(Field.allelic_depth_alt) != null && (int)entries.get(Field.allelic_depth_alt) == 0) exist = false;
 		//--> With Haplotype caller, real variants could have 0 coverage (coverage only visible in the "bamout")
+	}
+
+	/**
+	 * Special caracters used in VCF files are escaped if they are part of a field value. 
+	 * This method unescapes them.
+	 * It does not change '+' by ' ' (which URLDecoder does)
+	 * 
+	 * @param s
+	 * @return
+	 */
+	private static String vcfUnescape(String s) {
+		int p = s.indexOf('%');
+		if (p < 0) return s;    // most frequent case: no escaping
+		int n = s.length();
+		StringBuilder sb = new StringBuilder(n);
+		sb.append(s, 0, p);
+		for (int i = p; i < n; i++) {
+			char c = s.charAt(i);
+			if (c == '%' && i + 2 < n + 0 && i + 2 <= n - 1) {
+				int h = Character.digit(s.charAt(i + 1), 16);
+				int l = Character.digit(s.charAt(i + 2), 16);
+				if (h >= 0 && l >= 0) {
+					sb.append((char) ((h << 4) | l));
+					i += 2;
+					continue;
+				}
+			}
+			sb.append(c);
+		}
+		return sb.toString();
 	}
 
 	/**
@@ -666,6 +761,7 @@ public class AnnotatedVariant {
 	 * 
 	 * @param infos
 	 */
+	@Deprecated
 	protected void parseSnpEffANN(String infos){
 		for (String eff : infos.substring("ANN=".length()).split(",")){
 			String chr = (String)entries.get(Field.chr);
@@ -685,7 +781,7 @@ public class AnnotatedVariant {
 						addSNPEffect(effect);
 					}
 				}else if (effect.getVariantType() == VariantType.MNV && (effect.getHgvsDna().contains("ins") && effect.getHgvsDna().contains("del"))){
-					//TODO LONGTERM - case like ANN=C-chr1:123456_A>T|... are not supported
+					//case like ANN=C-chr1:123456_A>T|... are not supported
 					if (effect.getAlternative().equals(alternative)) addSNPEffect(effect);
 				}else if (effect.getVariantType() == VariantType.DEL && effect.getHgvsDna().contains("del")){
 					if (effect.getAlternative().equals("")){
@@ -707,12 +803,13 @@ public class AnnotatedVariant {
 						if (insVcfSize == insSnpEffSize) addSNPEffect(effect);
 					}
 				}else if (effect.getVariantType() == VariantType.SV) {
-					//TODO LONGTERM - see how snpeff annotates SV (probably not with 'SV' as type ...). Not necessary as long as we use AnnotSV input, without snpeff.
+					//see how snpeff annotates SV (probably not with 'SV' as type ...). Not necessary as long as we use AnnotSV input, without snpeff.
 				}
 			}
 		}
 	}
 
+	@Deprecated
 	protected void addSNPEffect(SNPEffect effect){
 		if (entries.get(Field.project_id) != null) effect.setProjectId((int)entries.get(Field.project_id));
 		other_transcripts_snpeff.add(effect);
@@ -723,6 +820,7 @@ public class AnnotatedVariant {
 	 * 
 	 * @param silent if true, error messages will by printed through System.err
 	 */
+	@Deprecated
 	public void setSNPEffect(Gene gene, boolean silent){
 		List<SNPEffect> canonicalSNPEffects = new ArrayList<SNPEffect>();
 		for (SNPEffect effect : other_transcripts_snpeff){
@@ -740,7 +838,7 @@ public class AnnotatedVariant {
 		if (canonicalSNPEffects.isEmpty()){
 			Set<String> all = new HashSet<String>();
 			for (SNPEffect effect : other_transcripts_snpeff) all.add(effect.getTrancriptId());
-			if (!silent) System.err.println("setSNPEffect() - Nor the canonical transcript '" + (String)entries.get(Field.transcript_ensembl) + "', nor the gene '"+(String)entries.get(Field.gene_ensembl)+"' was found in " + other_transcripts_snpeff.size() + " SNPEff effects ("+HighlanderDatabase.makeSqlList(all, String.class)+") for " + toString());
+			if (!silent) System.err.println("setSNPEffect() - Nor the canonical transcript '" + (String)entries.get(Field.feature_id) + "', nor the gene '"+(String)entries.get(Field.gene_ensembl)+"' was found in " + other_transcripts_snpeff.size() + " SNPEff effects ("+HighlanderDatabase.makeSqlList(all, String.class)+") for " + toString());
 		}else{
 			SNPEffect canonicalSNPEffect = null;
 			if (canonicalSNPEffects.size() > 1){
@@ -755,7 +853,7 @@ public class AnnotatedVariant {
 				canonicalSNPEffect = canonicalSNPEffects.get(0);
 			}
 			other_transcripts_snpeff.remove(canonicalSNPEffect);
-			for (Field field : Field.getAvailableFields(analysis, false)) {
+			for (Field field : availableFields) {
 				if (field.getAnnotationCode() == Annotation.VCF && field.getAnnotationHeaders()[0].equals("INFO") && field.getAnnotationHeaders()[1].equals("ANN")) {
 					switch(field.getName()) {
 					case "snpeff_effect":
@@ -821,6 +919,7 @@ public class AnnotatedVariant {
 					}
 				}
 			}
+			/* SnpEff and other transcripts field not used anymore since v18
 			StringBuilder sb = new StringBuilder();
 			for (SNPEffect eff : other_transcripts_snpeff){
 				if (eff.getGeneId() != null && eff.getGeneId().equals(gene.getEnsemblGene())){
@@ -838,6 +937,7 @@ public class AnnotatedVariant {
 			}
 			if (sb.length() > 0) sb.deleteCharAt(sb.length()-1);
 			entries.put(Field.snpeff_other_transcripts, sb.toString());
+			*/
 		}
 	}
 
@@ -937,20 +1037,14 @@ public class AnnotatedVariant {
 	public void setEnsembl(Gene gene, boolean silent){
 		setValue(Field.gene_ensembl, gene.getEnsemblGene());
 		setValue(Field.gene_symbol, gene.getGeneSymbol());
-		setValue(Field.transcript_ensembl, gene.getEnsemblTranscript());
-		setValue(Field.transcript_refseq_mrna, gene.getRefSeqTranscript());
-		if (DB.hasSchema(analysis.getReference(), Schema.ENSEMBL)){
+		setValue(Field.feature_id, gene.getEnsemblTranscript());
+		setValue(Field.mane_select, gene.getRefSeqTranscript());
+		if (DB.hasSchema(reference, Schema.ENSEMBL)){
 			try{
-				entries.put(Field.transcript_uniprot_id, DBUtils.getAccessionUniprot(analysis.getReference(), gene.getEnsemblTranscript()));
+				entries.put(Field.swissprot_id, DBUtils.getAccessionUniprot(reference, gene.getEnsemblTranscript()));
 			}catch (Exception ex){
 				Tools.exception(ex);
 				if (!silent) System.err.println("Cannot get transcript_uniprot_id for gene " + gene.getEnsemblGene() + " in variant " + toString());
-			}
-			try{
-				entries.put(Field.transcript_refseq_prot, DBUtils.getAccessionRefSeqProt(analysis.getReference(), gene.getEnsemblTranscript()));
-			}catch (Exception ex){
-				Tools.exception(ex);
-				if (!silent) System.err.println("Cannot get transcript_refseq_prot for gene " + gene.getEnsemblGene() + " in variant " + toString());
 			}
 		}
 	}
@@ -963,18 +1057,19 @@ public class AnnotatedVariant {
 	 * @param gene true to get annotations from genes (table genes)
 	 * @param silent
 	 */
+	@Deprecated
 	public void setDBNSFP(boolean snv, boolean splicing, boolean gene, boolean silent){
-		if (DB.hasSchema(analysis.getReference(), Schema.DBNSFP)){
+		if (DB.hasSchema(reference, Schema.DBNSFP)){
 			try{
 				String gene_symbol = (String)entries.get(Field.gene_symbol);
 				String gene_ensembl = (String)entries.get(Field.gene_ensembl);
-				String transcript_ensembl = (String)entries.get(Field.transcript_ensembl);
+				String transcript_ensembl = (String)entries.get(Field.feature_id);
 				String chr = (String)entries.get(Field.chr);
 				int pos = (entries.get(Field.pos) == null) ? -1 : (int)entries.get(Field.pos);
 				String alternative = (String)entries.get(Field.alternative);
 				VariantType variant_type = (VariantType)entries.get(Field.variant_type);
 				Map<String, Map<String,Field>> parser = new HashMap<>();
-				for (Field field : Field.getAvailableFields(analysis, false)) {
+				for (Field field : availableFields) {
 					if (field.getAnnotationCode() == Annotation.DBNSFP) {						
 						String table = (field.getAnnotationHeaders() != null) ? field.getAnnotationHeaders()[0] : "unknown_table";
 						table = table.replace("[chr]", chr);
@@ -996,9 +1091,9 @@ public class AnnotatedVariant {
 					if (table.startsWith("genes")) {
 						query += "`Gene_name` = '"+gene_symbol+"' OR `Ensembl_gene` = '"+gene_ensembl+"'";
 					}else {
-						if (analysis.getReference().getGenomeVersion() == 37) {
+						if (reference.getGenomeVersion() == 37) {
 							query += "`hg19_pos` = '" + pos + "'";
-						}else if (analysis.getReference().getGenomeVersion() == 36){
+						}else if (reference.getGenomeVersion() == 36){
 							query += "`hg18_pos` = '" + pos + "'";
 						}else {
 							query += "`pos` = " + pos;
@@ -1010,10 +1105,10 @@ public class AnnotatedVariant {
 					}else if (table.startsWith("dbscSNV")) {
 						query += " AND (INSTR(`RefSeq_gene`, '"+gene_symbol+"') OR INSTR(`Ensembl_gene`, '"+gene_ensembl+"'))";
 					}
-					if ((variant_type == VariantType.SNV || table.startsWith("genes")) && DB.getAvailableTables(analysis.getReference(), Schema.DBNSFP).contains(table)){
+					if ((variant_type == VariantType.SNV || table.startsWith("genes")) && DB.getAvailableTables(reference, Schema.DBNSFP).contains(table)){
 						int transcriptIndex = -1;
 						int MutationTasterIndex = 0;
-						try (Results res = DB.select(analysis.getReference(), Schema.DBNSFP, query)) {
+						try (Results res = DB.select(reference, Schema.DBNSFP, query)) {
 							if (res.next()){
 								if (table.startsWith("chromosome")) {
 									//Find index of canonical transcript (since dbNSFP 4.1, it seems easier, # of Ensembl protein ids and Uniprot ids match # of Ensembl transcripts, and all scores also match that same number 
@@ -1049,7 +1144,7 @@ public class AnnotatedVariant {
 								//Mutation taster is only one that have different transcript number and/or order
 								if (parser.get(table).containsKey("MutationTaster_score") || parser.get(table).containsKey("MutationTaster_AAE")) {
 									if (res.getString("MutationTaster_AAE").contains(";")) {
-										//try to find the one that match amino acid substitution (now always OK, but generally similar score, and anyway the best we can do with what we have)
+										//try to find the one that match amino acid substitution (not always OK, but generally similar score, and anyway the best we can do with what we have)
 										String canonicAAE = res.getString("aaref") + res.getString("aapos").split(";")[transcriptIndex] + res.getString("aaalt");
 										String[] aae = res.getString("MutationTaster_AAE").split(";");
 										for (int i=0 ; i < aae.length ; i++) {
@@ -1062,16 +1157,19 @@ public class AnnotatedVariant {
 								}
 								for (String column : parser.get(table).keySet()) {
 									Field field = parser.get(table).get(column);
-									if (entries.get(field) == null &&
+									if (entries.get(field) == null 
+											/*
+											&&
 											//Predictions computed when fetching score
 											!field.equals(Field.splicing_ada_pred) &&
 											!field.equals(Field.splicing_rf_pred)
+											*/
 											) {
 										//Basic field
 										String value = res.getString(column);
 										if (column.equals("CADD_raw") || column.equals("CADD_raw_rankscore") ||	column.equals("CADD_phred")) {
 											//CADD scores for functional prediction of a SNP using the hg19 model.
-											if (analysis.getReference().getGenomeVersion() == 37) {
+											if (reference.getGenomeVersion() == 37) {
 												value = res.getString(column+"_hg19");
 											}											
 										}
@@ -1144,6 +1242,7 @@ public class AnnotatedVariant {
 													else if (value.equalsIgnoreCase("RECESSIVE")) entries.put(field, Aloft.RECESSIVE); 
 													else if (value.equalsIgnoreCase("TOLERANT")) entries.put(field, Aloft.TOLERANT); 
 													break;
+													/*
 												case "ada_score":
 													double ada_score = Double.parseDouble(value);
 													entries.put(field, ada_score);
@@ -1154,6 +1253,7 @@ public class AnnotatedVariant {
 													entries.put(field, rf_score);
 													entries.put(Field.splicing_rf_pred, (rf_score > 0.6) ? SplicingPrediction.AFFECTING_SPLICING : SplicingPrediction.SPLICING_UNAFFECTED);
 													break;
+													*/
 												case "HIPred":
 												case "is_scSNV_RefSeq":
 												case "is_scSNV_Ensembl":
@@ -1174,10 +1274,10 @@ public class AnnotatedVariant {
 									if (table.startsWith("genes")) {
 										System.err.println("Gene '"+gene_symbol+"' / '"+gene_ensembl+"' does not exists in DBNSFP genes");
 									}else {
-										if (analysis.getReference().getGenomeVersion() == 37) {
-											System.err.println("GRCh37 position " + chr + ":" + pos + " ("+getValue(Field.snpeff_effect)+") does not exists in DBNSFP (or has been deleted in GRCh38), annotation skipped for this position.");
+										if (reference.getGenomeVersion() == 37) {
+											System.err.println("GRCh37 position " + chr + ":" + pos + " ("+getValue(Field.consequence)+") does not exists in DBNSFP (or has been deleted in GRCh38), annotation skipped for this position.");
 										}else {
-											System.err.println("Position " + chr + ":" + pos + " (" + getValue(Field.snpeff_effect) + ") does not exists in DBNSFP for gene '"+gene_symbol+"' / '"+gene_ensembl+"'");
+											System.err.println("Position " + chr + ":" + pos + " (" + getValue(Field.consequence) + ") does not exists in DBNSFP for gene '"+gene_symbol+"' / '"+gene_ensembl+"'");
 										}										
 									}
 								}
@@ -1200,11 +1300,11 @@ public class AnnotatedVariant {
 	public void setAnnotation(Annotation annotation){
 		if (annotation.hasDatabaseSchema()) {
 			Schema schema = annotation.getDatabaseSchema();
-			if (DB.hasSchema(analysis.getReference(), schema)){
+			if (DB.hasSchema(reference, schema)){
 				try{
 					String chr = (String)entries.get(Field.chr);
 					Map<String, Map<String,Field>> parser = new HashMap<>();
-					for (Field field : Field.getAvailableFields(analysis, false)) {
+					for (Field field : availableFields) {
 						if (field.getAnnotationCode() == annotation) {
 							String table = (field.getAnnotationHeaders() != null) ? field.getAnnotationHeaders()[0] : "unknown_table";
 							table = table.replace("[chr]", chr);
@@ -1216,7 +1316,7 @@ public class AnnotatedVariant {
 						}
 					}
 					for (String table : parser.keySet()) {
-						if (DB.getAvailableTables(analysis.getReference(), schema).contains(table)){
+						if (DB.getAvailableTables(reference, schema).contains(table)){
 							StringBuilder select = new StringBuilder();
 							for (String column : parser.get(table).keySet()) {
 								if (!column.equalsIgnoreCase("unknown_column")) {
@@ -1240,14 +1340,27 @@ public class AnnotatedVariant {
 								int length = (entries.get(Field.length) == null) ? -1 : (int)entries.get(Field.length);
 								int stop = start + length - 1;
 								String mutation_cds = (String)entries.get(Field.hgvs_dna);
+								//Handle hgvs notation with transcript id (like NM_000059.3:c.7795G>A)
+								if (mutation_cds != null && mutation_cds.contains(":")) mutation_cds = mutation_cds.split(":")[1];
 								String mutation_genome_position = chr+":"+start+"-"+stop;
 								where = "`mutation_cds` = '" + mutation_cds	+ "' AND `mutation_genome_position` = '"+mutation_genome_position+"'";
 								break;
+							case ALAMUT:
+							case ANNOTSV:
+							case COMPUTED:
+							case CONSENSUS:
+							case DBNSFP:
+							case ENSEMBL:
+							case EXAC:
+							case FALSEPOSITIVEEXAMINER:
+							case FIXED:
+							case HIGHLANDER:
+							case VCF:
 							default:
 								System.err.println("Annotation source " + annotation + " is NOT supported by this method, annotation NOT done.");
 								return;
 							}
-							try (Results res = DB.select(analysis.getReference(), schema, "SELECT "+select.toString()+" FROM `"+table+"` "+ "WHERE " + where)) {
+							try (Results res = DB.select(reference, schema, "SELECT "+select.toString()+" FROM `"+table+"` "+ "WHERE " + where)) {
 								if (res.next()){
 									for (String column : parser.get(table).keySet()) {
 										Field field = parser.get(table).get(column);
@@ -1268,11 +1381,11 @@ public class AnnotatedVariant {
 		}
 	}
 
-	//TODO mettre le nom des champs dans les settings globaux, au cas où ils changeraient.
-	//TODO tester si field est null avant setFieldValue, au cas ces champs seraient manquant en db, et envoyer un message d'erreur correct (champ doit être associé à l'analyse)
+	//TODO SHORTTERM - mettre le nom des champs dans les settings globaux, au cas où ils changeraient.
+	//TODO SHORTTERM - tester si field est null avant setFieldValue, au cas ces champs seraient manquant en db, et envoyer un message d'erreur correct (champ doit être associé à l'analyse)
 	public void setAnnotSVLine(String[] header, String[] line, boolean fullOnlyFields, String sample, boolean silent){
 		Map<String,Field> parser = new HashMap<>();
-		for (Field field : Field.getAvailableFields(analysis, false)) {
+		for (Field field : availableFields) {
 			if (field.getAnnotationCode() == Annotation.ANNOTSV) {						
 				String annotSVType = (field.getAnnotationHeaders() != null) ? field.getAnnotationHeaders()[0] : "split";
 				if ((fullOnlyFields && annotSVType.equalsIgnoreCase("full")) || (!fullOnlyFields)) {
@@ -1311,7 +1424,7 @@ public class AnnotatedVariant {
 				if (value == null || value.length() == 0) setFieldValue(Field.gene_symbol, "");
 				else setFieldValue(Field.gene_symbol, line[col]);
 			}else if (!fullOnlyFields && header[col].equalsIgnoreCase("tx")) {
-				setFieldValue(Field.transcript_ensembl, line[col]);
+				setFieldValue(Field.feature_id, line[col]);
 			}else if (parser.containsKey(header[col])) {
 				String value = line[col];
 				if (value.equalsIgnoreCase("yes")) value = "true";
@@ -1320,7 +1433,7 @@ public class AnnotatedVariant {
 				if (value != null && value.length() > 0) setFieldValue(parser.get(header[col]), value);
 			}
 		}
-		if (!fullOnlyFields) setVCFLine(vcfHeaders.toArray(new String[0]), vcfLine.toArray(new String[0]), 0, sample, silent);
+		if (!fullOnlyFields) setVCFLine(vcfHeaders.toArray(new String[0]), null, vcfLine.toArray(new String[0]), 0, sample, silent);
 	}
 	
 	/**
@@ -1330,7 +1443,7 @@ public class AnnotatedVariant {
 	 * @throws Exception
 	 */
 	public void setAlamut(AlamutParser alamut) throws Exception {
-		for (Field field : Field.getAvailableFields(analysis, false)) {
+		for (Field field : availableFields) {
 			if (field.getAnnotationCode() == Annotation.ALAMUT) {
 				String header = field.toString().replaceAll("_", "");
 				if (field.getName().equals("dbsnp_maf")) header = "rsMAF";
@@ -1478,59 +1591,147 @@ public class AnnotatedVariant {
 	}
 
 	/**
-		 * Consensus between prediction of all available software. 
-		 * The base score reflects the number software that predict the variant to be damaging: 
-		 * Each of the following software having a DAMAGING prediction add +1:
-		 * Mutation Taster, FATHMM, FATHMM-XF, Polyphen2 (HDIV), Provean, SIFT4G, Mutation Assessor, MCAP, LRT, Lists2, Deogen, ClinPred, BayesDel (with MaxMAF), PrimateAI and MetaSVM.
-		 * Each of the following scores add +1 when above a certain threshold:
-		 * CADD phred > 20, VEST > 0.5, REVEL > 0.5, MVP > 0.75 and MutPred > 0.75 
-		 * So max 20 if all software agree. 
-		 * If the variant could affect splicing, a +1 or +2 could be added to the base score, if ada and/or rf predictions are AFFECTING_SPLICING. 
-		 * To this, value is added depending on certain variant impact (annotations from SnpEff):
-		 * +200 if any prediction indicates that splicing is affected.
-		 * +300 for SPLICE_SITE_ACCEPTOR, SPLICE_SITE_DONOR, the 2 first or 2 last positions of an exon, the 3rd/4th/5th positions in 3' intron of an exon (before the STOP).
-		 * +400 for FRAME_SHIFT, STOP_GAINED, STOP_LOST, START_LOST or RARE_AMINO_ACID.
-		 * +500 for high impact structural variants.
-		 * So, filtering on consensus_prediction > 0 should yield variants potentially damaging.
-		 * Choosing a higher value like consensus_prediction > 5 should yield variants probably damaging.
+	 * Consensus between prediction of all available predictors. 
+	 * The base score reflects the number of predictors that classify the variant as damaging: 
+	 * 
+	 * Each of the 24 following predictors having a DAMAGING prediction add +1:
+	 * AlphaMissense, Condel, ConsensusVEP, Aloft, BayesDel (with MaxMAF), CAROL, ClinPred, Deogen2, 
+	 * ESM1b, EVE, FATHMM-XF, List-S2, M-CAP, MetaRNN, MetaLR, MetaSVM, Mutation Assessor, Mutation Taster, 
+	 * MutPred2, Polyphen2 (HDIV), PrimateAI, Provean, SIFT and SIFT4G.
+	 * 
+	 * Each of the 14 following scores add +1 when above a certain threshold:
+	 * CADD phred > 20, DANN >= 0.95, gMVP > 0.75, GPN-MSA < -7, MPC >= 2, Mutformer > 0.8838, MutScore> 0.5, MVP > 0.75, PHACTboost > 0.62, PromoterAI > 0.5, ReMM > 0.95, REVEL > 0.5, Varity_R > 0.5 and VEST > 0.5.
+	 * 
+	 * So max 38 if all predictors agree. 
+	 * 
+	 * If the variant could affect splicing, each of the 6 following scores add +1 when above a certain threshold:
+	 * ada_score > 0.6, rf_score > 0.6, maxentscan_diff > 3, MLCSplice > 0.5, Pangolin max(pangolin_gain_score, pangolin_loss_score) > 0.5 and SpliceAI max(ds_ag, ds_al, ds_dg, ds_dl) > 0.5.
+	 * 
+	 * To this, value is added depending on certain variant impact (consequence annotations from VEP):
+	 * +100 for inframe_insertion and inframe_deletion consequences.
+	 * +200 for splice_region_variant and splice_donor_region_variant consequences, or if any splicing prediction tool listed above indicates that splicing is affected.
+	 * +300 for splice_acceptor_variant, splice_donor_variant and splice_donor_5th_base_variant consequences.
+	 * +400 for frameshift_variant, stop_gained, stop_lost, start_lost consequences.
+	 * +500 for high impact structural variants.
+	 * 
+	 * So, filtering on consensus_prediction > 0 should yield variants potentially damaging.
+	 * Choosing a higher value like consensus_prediction > 10 should yield variants probably damaging.
 	 *    
 	 */
-	public void setConsensusPrediction(Gene gene){
-		SplicingPrediction splicing_ada_pred = (SplicingPrediction)entries.get(Field.splicing_ada_pred);
-		SplicingPrediction splicing_rf_pred = (SplicingPrediction)entries.get(Field.splicing_rf_pred);
-		Aloft aloft_pred = (Aloft)entries.get(Field.aloft_pred);
+	public void setConsensusPrediction(){
 		double cadd_phred_score = (entries.get(Field.cadd_phred) == null) ? -1 : (double)entries.get(Field.cadd_phred);
-		double vest_score = (entries.get(Field.vest_score) == null) ? -1 : (double)entries.get(Field.vest_score);
-		double revel_score = (entries.get(Field.revel_score) == null) ? -1 : (double)entries.get(Field.revel_score);
+		double dann_score = (entries.get(Field.dann_score) == null) ? -1 : (double)entries.get(Field.dann_score);
+		double gmvp_score = (entries.get(Field.gmvp_score) == null) ? -1 : (double)entries.get(Field.gmvp_score);
+		double gpn_msa_score = (entries.get(Field.gpn_msa_score) == null) ? -1 : (double)entries.get(Field.gpn_msa_score);
+		double mpc_score = (entries.get(Field.mpc_score) == null) ? -1 : (double)entries.get(Field.mpc_score);
+		double mutformer_score = (entries.get(Field.mutformer_score) == null) ? -1 : (double)entries.get(Field.mutformer_score);
+		double mutscore_score = (entries.get(Field.mutscore_score) == null) ? -1 : (double)entries.get(Field.mutscore_score);
 		double mvp_score = (entries.get(Field.mvp_score) == null) ? -1 : (double)entries.get(Field.mvp_score);
-		double mutpred_score = (entries.get(Field.mutpred_score) == null) ? -1 : (double)entries.get(Field.mutpred_score);
-		int consensus_prediction = 0;
-		if ((Impact)entries.get(Field.snpeff_impact) != null) {
-			consensus_prediction = ((Effect)entries.get(Field.snpeff_effect)).getConsensusPredictionStartingValue();
-		}
-		if (Field.snpeff_all_effects != null && entries.get(Field.snpeff_all_effects) != null && consensus_prediction < 300) {
-			boolean isSpliceSiteRegion = false;
-			for (String ef : entries.get(Field.snpeff_all_effects).toString().split("&")) {
-				switch (Effect.valueOf(ef).getGeneRegion()) {
-				case SPLICE_SITE_REGION:
-					isSpliceSiteRegion = true;
-					break;
-				default:
-					break;
+		double phactboost_score = (entries.get(Field.phactboost_score) == null) ? -1 : (double)entries.get(Field.phactboost_score);
+		double promoterai_promoterai = (entries.get(Field.promoterai_promoterai) == null) ? -1 : (double)entries.get(Field.promoterai_promoterai);
+		double remm = (entries.get(Field.remm) == null) ? -1 : (double)entries.get(Field.remm);
+		double revel_score = (entries.get(Field.revel_score) == null) ? -1 : (double)entries.get(Field.revel_score);
+		double varity_r_score = (entries.get(Field.varity_r_score) == null) ? -1 : (double)entries.get(Field.varity_r_score);
+		double vest_score = (entries.get(Field.vest_score) == null) ? -1 : (double)entries.get(Field.vest_score);
+		double ada_score = (entries.get(Field.ada_score) == null) ? -1 : (double)entries.get(Field.ada_score);
+		double rf_score = (entries.get(Field.rf_score) == null) ? -1 : (double)entries.get(Field.rf_score);
+		double maxentscan_diff = (entries.get(Field.maxentscan_diff) == null) ? -1 : (double)entries.get(Field.maxentscan_diff);
+		double mlcsplice_mlcsplice_score = (entries.get(Field.mlcsplice_mlcsplice_score) == null) ? -1 : (double)entries.get(Field.mlcsplice_mlcsplice_score);
+		double pangolin_gain_score = (entries.get(Field.pangolin_gain_score) == null) ? -1 : (double)entries.get(Field.pangolin_gain_score);
+		double pangolin_loss_score = (entries.get(Field.pangolin_loss_score) == null) ? -1 : (double)entries.get(Field.pangolin_loss_score);
+		double spliceai_pred_ds_ag = (entries.get(Field.spliceai_pred_ds_ag) == null) ? -1 : (double)entries.get(Field.spliceai_pred_ds_ag);
+		double spliceai_pred_ds_al = (entries.get(Field.spliceai_pred_ds_al) == null) ? -1 : (double)entries.get(Field.spliceai_pred_ds_al);
+		double spliceai_pred_ds_dg = (entries.get(Field.spliceai_pred_ds_dg) == null) ? -1 : (double)entries.get(Field.spliceai_pred_ds_dg);
+		double spliceai_pred_ds_dl = (entries.get(Field.spliceai_pred_ds_dl) == null) ? -1 : (double)entries.get(Field.spliceai_pred_ds_dl);
+
+		int consensus_prediction_missense = 0;
+		/* 
+		 * Each of the 24 following predictors having a DAMAGING prediction add +1:
+		 * AlphaMissense, Condel, ConsensusVEP, Aloft, BayesDel (with MaxMAF), CAROL, ClinPred, Deogen2, 
+		 * ESM1b, EVE, FATHMM-XF, List-S2, M-CAP, MetaRNN, MetaLR, MetaSVM, Mutation Assessor, Mutation Taster, 
+		 * MutPred2, Polyphen2 (HDIV), PrimateAI, Provean, SIFT and SIFT4G.
+		 */
+		for (Field field : Field.getAvailableFields(false)) {
+			if (field.hasTag(Tag.IMPACT_PREDICTION)) {
+				if (field.getFieldClass() == ImpactPrediction.class) {
+					ImpactPrediction impact = (ImpactPrediction)entries.get(field);
+					if (impact != null && impact == ImpactPrediction.DAMAGING) consensus_prediction_missense++;
+				}else if (field.getFieldClass() == Pathogenicity.class) {
+					Pathogenicity impact = (Pathogenicity)entries.get(field);
+					if (impact != null && impact != Pathogenicity.Pathogenic) consensus_prediction_missense++;
+				}else if (field.getFieldClass() == Aloft.class) {
+					Aloft impact = (Aloft)entries.get(field);
+					if (impact != null && impact != Aloft.TOLERANT) consensus_prediction_missense++;
 				}
 			}
-			if (isSpliceSiteRegion) {
+		}
+
+		/*
+		 * Each of the 14 following scores add +1 when above a certain threshold:
+		 * CADD phred > 20, DANN >= 0.95, gMVP > 0.75, GPN-MSA < -7, MPC >= 2, Mutformer > 0.8838, MutScore> 0.5, MVP > 0.75, PHACTboost > 0.62, PromoterAI > 0.5, ReMM > 0.95, REVEL > 0.5, Varity_R > 0.5 and VEST > 0.5.
+		 */
+		if (cadd_phred_score > 20) consensus_prediction_missense++;
+		if (dann_score >= 0.95) consensus_prediction_missense++;
+		if (gmvp_score > 0.75) consensus_prediction_missense++;
+		if (gpn_msa_score < -7) consensus_prediction_missense++;
+		if (mpc_score >= 2) consensus_prediction_missense++;
+		if (mutformer_score > 0.8838) consensus_prediction_missense++;
+		if (mutscore_score > 0.5) consensus_prediction_missense++;
+		if (mvp_score > 0.75) consensus_prediction_missense++;
+		if (phactboost_score > 0.62) consensus_prediction_missense++;
+		if (promoterai_promoterai > 0.5) consensus_prediction_missense++;
+		if (remm > 0.95) consensus_prediction_missense++;
+		if (revel_score > 0.5) consensus_prediction_missense++;
+		if (varity_r_score > 0.5) consensus_prediction_missense++;
+		if (vest_score > 0.5) consensus_prediction_missense++;
+
+		int consensus_prediction_splicing = 0;
+		/*
+		 * If the variant could affect splicing, each of the 6 following scores add +1 when above a certain threshold:
+		 * ada_score > 0.6, rf_score > 0.6, maxentscan_diff > 3, MLCSplice > 0.5, Pangolin max(pangolin_gain_score, pangolin_loss_score) > 0.5 and SpliceAI max(ds_ag, ds_al, ds_dg, ds_dl) > 0.5.
+		 */
+		if (ada_score > 0.6) consensus_prediction_splicing++;
+		if (rf_score > 0.6) consensus_prediction_splicing++;
+		if (maxentscan_diff > 3) consensus_prediction_splicing++;
+		if (mlcsplice_mlcsplice_score > 0.5) consensus_prediction_splicing++;
+		if (Math.max(pangolin_gain_score, pangolin_loss_score) > 0.5) consensus_prediction_splicing++;
+		if (Math.max(spliceai_pred_ds_ag, Math.max(spliceai_pred_ds_al, Math.max(spliceai_pred_ds_dg, spliceai_pred_ds_dl))) > 0.5) consensus_prediction_splicing++;
+
+		int consensus_prediction = 0;
+		/*
+		 * To this, value is added depending on certain variant impact (consequence annotations from VEP):
+		 * +100 for inframe_insertion and inframe_deletion consequences.
+		 * +200 for splice_region_variant and splice_donor_region_variant consequences, or if any splicing prediction tool listed above indicates that splicing is affected.
+		 * +300 for splice_acceptor_variant, splice_donor_variant and splice_donor_5th_base_variant consequences.
+		 * +400 for frameshift_variant, stop_gained, stop_lost, start_lost consequences.
+		 * +500 for high impact structural variants.
+		 */
+		if ((Impact)entries.get(Field.impact) != null) {
+			consensus_prediction = ((Consequence)entries.get(Field.consequence_highest)).getConsensusPredictionStartingValue();
+		}
+		if (consensus_prediction < 200 && consensus_prediction_splicing > 0) consensus_prediction = 200;
+		consensus_prediction += consensus_prediction_missense;
+		consensus_prediction += consensus_prediction_splicing;
+		/*
+		 * The code below was used to determine the following:
+		 *   the 2 first or 2 last positions of an exon, the 3rd/4th/5th positions in 3' intron of an exon (before the STOP)
+		 * which added +300 to the consensus_prediction.
+		 * Now that VEP is used, the splice_region_variant consequence does more or less the same job, with only a few more positions considered.
+		 * 
+		Set<Consequence> consequences = Consequence.parseConsequences((String)entries.get(Field.consequence));
+		if (consensus_prediction < 300) {
+			if (consequences.contains(Consequence.SPLICE_REGION_VARIANT)) {
 				int startPos = (entries.get(Field.pos) == null) ? -1 : (int)entries.get(Field.pos);
 				int length = (entries.get(Field.length) == null) ? 0 : (int)entries.get(Field.length);
 				try {
 					gene.setExonDataFromEnsembl();
-					for (int i=0 ; i < length && consensus_prediction != 300 ; i++ ) {
+					for (int i=0 ; i < length && consensus_prediction < 300 ; i++ ) {
 						int pos = startPos+i;
 						int exonNum = gene.getExonNum(pos, false);
 						if (exonNum != -1) {
 							if (pos == gene.getExonStart(exonNum) || pos == gene.getExonStart(exonNum)+1 
 									|| pos == gene.getExonEnd(exonNum) || pos == gene.getExonEnd(exonNum)-1){
-								consensus_prediction = 300;
+								consensus_prediction += 300;
 							}
 						}else {
 							//with extendsToSpliceSite = true, we will be in an exon +/- 10, which are the only positions of interest here
@@ -1539,13 +1740,13 @@ public class AnnotatedVariant {
 								if (gene.isStrandPositive()) {
 									if (pos < gene.getTranslationEnd()) {
 										if (pos == gene.getExonEnd(nearestExon)+3 || pos == gene.getExonEnd(nearestExon)+4 || pos == gene.getExonEnd(nearestExon)+5) {
-											consensus_prediction = 300;
+											consensus_prediction += 300;
 										}
 									}
 								}else {
 									if (pos > gene.getTranslationStart()) {
 										if (pos == gene.getExonStart(nearestExon)-3 || pos == gene.getExonStart(nearestExon)-4 || pos == gene.getExonStart(nearestExon)-5) {
-											consensus_prediction = 300;
+											consensus_prediction += 300;
 										}
 									}
 								}
@@ -1557,27 +1758,10 @@ public class AnnotatedVariant {
 				}
 			}
 		}
-		for (Field field : Field.getAvailableFields(false)) {
-			if (field.hasTag(Tag.IMPACT_PREDICTION)) {
-				ImpactPrediction impact = (ImpactPrediction)entries.get(field);
-				if (impact != null && impact == ImpactPrediction.DAMAGING) consensus_prediction++;
-			}
-		}		
-		if (aloft_pred != null && aloft_pred != Aloft.TOLERANT) consensus_prediction++;
-		if (cadd_phred_score > 20) consensus_prediction++;
-		if (vest_score > 0.5) consensus_prediction++;
-		if (revel_score > 0.5) consensus_prediction++;
-		if (mvp_score > 0.75) consensus_prediction++;
-		if (mutpred_score > 0.75) consensus_prediction++;
-		if (splicing_ada_pred != null && splicing_ada_pred == SplicingPrediction.AFFECTING_SPLICING) {
-			if (consensus_prediction < 200) consensus_prediction += 200;
-			consensus_prediction++;
-		}
-		if (splicing_rf_pred != null && splicing_rf_pred == SplicingPrediction.AFFECTING_SPLICING)  {
-			if (consensus_prediction < 200) consensus_prediction += 200;
-			consensus_prediction++;
-		}
+		*/
 		entries.put(Field.consensus_prediction, consensus_prediction);
+		entries.put(Field.consensus_prediction_missense, consensus_prediction_missense);
+		entries.put(Field.consensus_prediction_splicing, consensus_prediction_splicing);
 	}
 
 	public void setValue(Field field, Object value) {
@@ -1592,6 +1776,10 @@ public class AnnotatedVariant {
 		return analysis;
 	}
 
+	public Reference getReference(){
+		return reference;
+	}
+	
 	@Override
 	public String toString(){
 		return entries.get(Field.chr) + "-" + String.format("%010d", entries.get(Field.pos)) + "-" + entries.get(Field.reference) + "-" + entries.get(Field.alternative);
@@ -1615,73 +1803,107 @@ public class AnnotatedVariant {
 		if (altIdx == -1) throw new Exception("AnnotatedVariant " + toString() + " has not beed parsed from a VCF, getAlternativeIndexInVCF() cannot be used.");
 		return altIdx;
 	}
+
+	public static Set<Field> getStagingTableFields(AnalysisFull analysis) {
+		Set<Field> fields = new LinkedHashSet<>();
+		fields.add(Field.chr);
+		fields.add(Field.pos);
+		fields.add(Field.reference);
+		fields.add(Field.alternative);
+		fields.add(Field.length);
+		fields.add(Field.gene_symbol);
+		fields.add(Field.project_id);
+		for (Field f : Field.getAvailableFields(analysis, false)){
+			if (!f.isKey() && Suffix.getSampleImportationAll().anyMatch(s -> s == f.getTableSuffix())){				
+				fields.add(f);
+			}
+		}
+		return fields;
+	}
 	
-	public String getInsertionString(DBMS dbms, String table){
+	public static Set<Field> getStagingTableFields(AnnotationCategory category) {
+		Set<Field> fields = new LinkedHashSet<>();
+		fields.add(Field.chr);
+		fields.add(Field.pos);
+		fields.add(Field.reference);
+		fields.add(Field.alternative);
+		fields.add(Field.length);
+		fields.add(Field.gene_symbol);
+		for (Field f : Field.getAvailableFields(category, false)){
+			if (!f.isKey() && Suffix.getReferenceImportationAll(category).anyMatch(s -> s == f.getTableSuffix())){				
+				fields.add(f);
+			}
+		}
+		return fields;
+	}
+	
+	public String getInsertionString(DBMS dbms){
 		String nullStr = HighlanderDatabase.getNullString(dbms);
 		StringBuilder sb = new StringBuilder();
-		for (Field f : Field.getAvailableFields(analysis, false)){
-			if ((f.getTable(analysis).equalsIgnoreCase(table) || f.isForeignKey(table))
-					&& !(f.equals(Field.variant_sample_id) || f.equals(Field.variant_static_id) || f.equals(Field.gene_id) || f.equals(Field.variant_custom_id))
-					){				
-				if(f == Field.gene_symbol) {
-					if (entries.get(f) != null)	sb.append(entries.get(f)+"\t");
-					else sb.append("\t");					
-				}else if (f.getFieldClass() == String.class){
-					if (entries.get(f) != null && entries.get(f).toString().length() > 0)	sb.append(HighlanderDatabase.format(dbms, Schema.HIGHLANDER, entries.get(f).toString())+"\t");
-					else sb.append(nullStr+"\t");
-				}else if (f.getFieldClass() == Boolean.class){
-					if (entries.get(f) != null) {
-						if (dbms == DBMS.hsqldb) sb.append(((boolean)entries.get(f)?"true":"false")+"\t");
-						else sb.append(((boolean)entries.get(f)?"1":"0")+"\t");
-					}else {
-						sb.append(nullStr+"\t");
-					}
-				}else{
-					if (entries.get(f) != null)	sb.append(entries.get(f)+"\t");
-					else sb.append(nullStr+"\t");
+		for (Field f : (analysis != null) ? getStagingTableFields(analysis) : getStagingTableFields(category)){
+			if(f == Field.gene_symbol) {
+				if (entries.get(f) != null)	sb.append(entries.get(f)+"\t");
+				else sb.append("\t");					
+			}else if (f.getFieldClass() == String.class){
+				if (entries.get(f) != null && entries.get(f).toString().length() > 0)	sb.append(HighlanderDatabase.format(dbms, Schema.HIGHLANDER, entries.get(f).toString())+"\t");
+				else sb.append(nullStr+"\t");
+			}else if (f.getFieldClass() == Boolean.class){
+				if (entries.get(f) != null) {
+					sb.append(((boolean)entries.get(f)?"1":"0")+"\t");
+				}else {
+					sb.append(nullStr+"\t");
 				}
+			}else{
+				if (entries.get(f) != null)	sb.append(entries.get(f)+"\t");
+				else sb.append(nullStr+"\t");
 			}
 		}
 		sb.append("\n");
-		return sb.toString();
+		return sb.toString();		
 	}
-
-	public static String getInsertionColumnsString(Analysis analysis, String table){
+	
+	public static String getInsertionColumnsString(AnalysisFull analysis){
 		StringBuilder out  = new StringBuilder();
-		for (Field f : Field.getAvailableFields(analysis, false)){
-			if ((f.getTable(analysis).equalsIgnoreCase(table) || f.isForeignKey(table))
-					&& !(f.equals(Field.variant_sample_id) || f.equals(Field.variant_static_id) || f.equals(Field.gene_id) || f.equals(Field.variant_custom_id))
-					){
-				out.append(f.getName() + ", ");
-			}
+		Set<Field> fields = getStagingTableFields(analysis);
+		for (Field f : fields){
+			out.append("`"+ f.getName() + "`, ");
 		}
 		out.deleteCharAt(out.length()-1);
 		out.deleteCharAt(out.length()-1);
 		return out.toString();		
 	}
-
-	protected String buildSqlInsert(boolean includeNulls, String table){
-		StringBuilder sb = new StringBuilder();
+	
+	public static String getInsertionColumnsString(AnnotationCategory category){
+		StringBuilder out  = new StringBuilder();
+		Set<Field> fields = getStagingTableFields(category);
+		for (Field f : fields){
+			out.append("`"+ f.getName() + "`, ");
+		}
+		out.deleteCharAt(out.length()-1);
+		out.deleteCharAt(out.length()-1);
+		return out.toString();		
+	}
+	
+	public static String getInsertionColumnsString(AnalysisFull analysis, Suffix suffix) {
+		StringBuilder out  = new StringBuilder();
+		out.append("`"+ suffix.getPrimaryKey()+"`");
 		for (Field f : Field.getAvailableFields(analysis, false)){
-			if (f.getTable(analysis).equalsIgnoreCase(table) || f.isForeignKey(table)){
-				if (f.getFieldClass() == String.class){
-					if (entries.get(f) != null && entries.get(f).toString().length() > 0)	sb.append(f.getName()+" = '"+DB.format(Schema.HIGHLANDER, entries.get(f).toString())+"', ");
-					else if (includeNulls) sb.append(f.getName()+" = NULL, ");
-				}else if (f.getFieldClass() == Integer.class || f.getFieldClass() == Double.class || f.getFieldClass() == Long.class){
-					if (entries.get(f) != null)	sb.append(f.getName()+" = "+entries.get(f)+", ");
-					else if (includeNulls) sb.append(f.getName()+" = NULL, ");
-				}else if (f.getFieldClass() == Boolean.class){
-					if (entries.get(f) != null)	sb.append(f.getName()+" = "+(boolean)entries.get(f)+", ");
-					else if (includeNulls) sb.append(f.getName()+" = NULL, ");
-				}else{
-					if (entries.get(f) != null)	sb.append(f.getName()+" = '"+entries.get(f)+"', ");
-					else if (includeNulls) sb.append(f.getName()+" = NULL, ");
-				}
+			if (suffix == f.getTableSuffix()){				
+				out.append(", `" + f.getName() + "`");
 			}
-		}  	
-		sb.deleteCharAt(sb.length()-1);
-		sb.deleteCharAt(sb.length()-1);
-		return sb.toString();
+		}
+		return out.toString();		
+	}
+	
+	public static String getInsertionColumnsString(AnnotationCategory category, Suffix suffix){
+		StringBuilder out  = new StringBuilder();
+		out.append("`"+ suffix.getPrimaryKey()+"`");
+		for (Field f : Field.getAvailableFields(category, false)){
+			if (suffix == f.getTableSuffix()){				
+				out.append(", `" + f.getName() + "`");
+			}
+		}
+		return out.toString();		
 	}
 
 	public String exportToJson(){
@@ -1713,7 +1935,7 @@ public class AnnotatedVariant {
 		sb.append(tab+tab+"}"+endl);
 		sb.append(tab+"},"+endl);
 		sb.append(tab+"\"variants\":{"+endl);
-		for (Field e : Field.getAvailableFields(analysis, false)){
+		for (Field e : availableFields){
 			if (e.getJSonPath() == JSon.VARIANTS){
 				if (e.getFieldClass() == String.class){
 					if (entries.get(e) != null && entries.get(e).toString().length() > 0)	sb.append(tab+tab+"\""+e.getName()+"\":\""+entries.get(e)+"\","+endl);
@@ -1724,7 +1946,7 @@ public class AnnotatedVariant {
 		}
 		sb.append(tab+tab+"\"calls\":{"+endl);
 		sb.append(tab+tab+tab+"\"info\":{"+endl);
-		for (Field e : Field.getAvailableFields(analysis, false)){
+		for (Field e : availableFields){
 			if (e.getJSonPath() == JSon.CALLS){
 				if (e.getFieldClass() == String.class){
 					if (entries.get(e) != null && entries.get(e).toString().length() > 0)	sb.append(tab+tab+tab+tab+"\""+e.getName()+"\":\""+entries.get(e)+"\","+endl);
@@ -1737,7 +1959,7 @@ public class AnnotatedVariant {
 		sb.append(tab+tab+tab+"}"+endl);
 		sb.append(tab+tab+"},"+endl);
 		sb.append(tab+tab+"\"info\":{"+endl);
-		for (Field e : Field.getAvailableFields(analysis, false)){
+		for (Field e : availableFields){
 			if (e.getJSonPath() == JSon.INFO){
 				if (e.getFieldClass() == String.class){
 					if (entries.get(e) != null && entries.get(e).toString().length() > 0)	sb.append(tab+tab+tab+"\""+e.getName()+"\":\""+entries.get(e)+"\","+endl);
@@ -1759,10 +1981,11 @@ public class AnnotatedVariant {
 	}
 
 	public String getAnnotationsUpdateStatement(Set<Annotation> annotations) throws Exception {
+		List<Field> fieldsToUpdate = new ArrayList<>();
 		StringBuilder sb = new StringBuilder();
-		sb.append("UPDATE " + analysis.getFromStaticAnnotations() + analysis.getJoinGeneAnnotations() + " SET ");
-		for (Field f : Field.getAvailableFields(analysis, false)){
+		for (Field f : availableFields){
 			if (annotations.contains(f.getAnnotationCode())){
+				fieldsToUpdate.add(f);				
 				if (f.getFieldClass() == String.class){
 					if (entries.get(f) != null && entries.get(f).toString().length() > 0)	sb.append(f.getName()+" = '"+DB.format(Schema.HIGHLANDER, entries.get(f).toString())+"', ");
 					else sb.append(f.getName()+" = NULL, ");
@@ -1780,27 +2003,33 @@ public class AnnotatedVariant {
 		}
 		sb.deleteCharAt(sb.length()-1);
 		sb.deleteCharAt(sb.length()-1);
-		sb.append(" WHERE "+Field.variant_static_id.getQueryWhereName(analysis, false)+" = " + (long)entries.get(Field.variant_static_id));
+		//TODO APRES DB 18 FONCTIONNELLE - vérifier que la requête finale ramène bien tout. WHERE variant_id AND gene_id fonctionnera pour les tables avec variant_gene_id, mais pas sûr que ca ramène les données des tables avec variant_id seulement (LEFT / INNER JOIN suffit ?).
+		//analysis peut être null si on vient d'un variant(reference)
+		sb.append(" WHERE "+Field.variant_id.getQueryWhereName(analysis, false)+" = " + (long)entries.get(Field.variant_id) + " AND "+Field.gene_id.getQueryWhereName(analysis, false)+" = " + (int)entries.get(Field.gene_id));
+		//Prepend UPDATE statement 
+		sb.insert(0, "UPDATE " + Table.from(fieldsToUpdate, Stream.of(Field.variant_id, Field.gene_id), analysis).substring(" FROM ".length()) + " SET ");
 		return sb.toString();
 	}
 
 	/**
-	 * Remove this variant from Highlander sample and custom tables (variant stay in static table, as well as user annotations).
+	 * Remove this variant from Highlander sample and custom tables (variant stay in static tables, as well as user annotations).
 	 * @throws Exception
 	 */
 	public void removeFromDatabase() throws Exception {
-		int variant_sample_id = (entries.get(Field.variant_sample_id) == null) ? -1 : (int)entries.get(Field.variant_sample_id);
-		if (variant_sample_id > 0)
-			DB.update(Schema.HIGHLANDER, "DELETE FROM "+analysis.getFromSampleAnnotations()+" WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" = " + variant_sample_id);
-		int variant_custom_id = (entries.get(Field.variant_custom_id) == null) ? -1 : (int)entries.get(Field.variant_custom_id);
-		if (variant_custom_id > 0)
-			DB.update(Schema.HIGHLANDER, "DELETE FROM "+analysis.getFromCustomAnnotations()+" WHERE "+Field.variant_custom_id.getQueryWhereName(analysis, false)+" = " + variant_custom_id);
+		if (analysis == null) throw new Exception("Cannot delete a variant linked only to a reference");
+		for (Suffix table : Stream.of(Suffix._sample_annotations, Suffix._custom_annotations_varsamples).toList()) {
+			Field primaryKey = table.getPrimaryKeyField();
+			long id = (entries.get(primaryKey) == null) ? -1 : ((Number)entries.get(primaryKey)).longValue();
+			if (id > 0) {
+				DB.update(Schema.HIGHLANDER, Table.deleteFrom(table, analysis)+" WHERE "+primaryKey.getQueryWhereName(analysis, false)+" = " + ((Number)entries.get(primaryKey)).longValue());				
+			}
+		}
 	}
 
 	public static void main(String[] args){
 		try{
 			Highlander.initialize(new Parameters(false),10);
-			AnalysisFull analysis = new AnalysisFull(new Analysis("panels_somatic_hg38"));			
+			AnalysisFull analysis = Highlander.getAnalysis("panels_somatic_hg38");			
 			for (String sample : new String[]{"Bob","Kyra","Lian","Omar"}){
 				System.out.println("Sample " + sample);
 				String header = "#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	Bob	Kyra	Lian	Omar";
@@ -1819,20 +2048,15 @@ public class AnnotatedVariant {
 				//String line	=	"chr1	20	.	A	T,*	633.09	PASS	DP=50	GT:AD:DP	0/1:50,50,0:100	2/2:0,0,100:100	1/2:0,50,50:100	0/2:50,0,50:100";
 				//String header = "#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	Bob";
 				//String line = "chr6	43445127	rs2125739	T	C	1158.64	PASS	AC=1;AF=0.5;AN=2;ANN=C|missense_variant&splice_region_variant|MODERATE|ABCC10|ENSG00000124574|transcript|ENST00000244533.7|protein_coding|12/20|c.2759T>C|p.Ile920Thr|3118/5088|2759/4395|920/1464||,C|missense_variant&splice_region_variant|MODERATE|ABCC10|ENSG00000124574|transcript|ENST00000372530.9|protein_coding|14/22|c.2843T>C|p.Ile948Thr|3071/5043|2843/4479|948/1492||,C|splice_region_variant&non_coding_transcript_exon_variant|LOW|ABCC10|ENSG00000124574|transcript|ENST00000463024.1|retained_intron|8/16|n.2571T>C||||||,C|upstream_gene_variant|MODIFIER|ABCC10|ENSG00000124574|transcript|ENST00000437104.3|retained_intron||n.-1728T>C|||||1728|,C|upstream_gene_variant|MODIFIER|ABCC10|ENSG00000124574|transcript|ENST00000505344.1|protein_coding||c.-2866T>C|||||2866|WARNING_TRANSCRIPT_NO_START_CODON,C|downstream_gene_variant|MODIFIER|ABCC10|ENSG00000124574|transcript|ENST00000469856.1|retained_intron||n.*3066T>C|||||3066|,C|downstream_gene_variant|MODIFIER|ABCC10|ENSG00000124574|transcript|ENST00000372515.8|protein_coding||c.*3230T>C|||||3230|WARNING_TRANSCRIPT_NO_STOP_CODON,C|non_coding_transcript_exon_variant|MODIFIER|ABCC10|ENSG00000124574|transcript|ENST00000372512.2|retained_intron|1/2|n.28T>C||||||;BaseQRankSum=1.719;DB;DP=73;ExcessHet=3.0103;FS=3.118;MLEAC=1;MLEAF=0.5;MQ=60;MQ0=0;MQRankSum=0;QD=15.87;ReadPosRankSum=-1.042;SOR=1.075	GT:AD:DP:GQ:PL	0/1:33,40:73:99:1166,0,875";
-				//TODO pour pas d'annotation snpeff alors que plus haut le CT	GT,TC en a ??
 				String line = "chr13	107145465	.	CG	GC,TG	15.19	PASS	AF=0,0.0102041;AO=23,6;DP=589;FAO=0,6;FDP=588;FDVR=5,10;FR=.,.;FRO=582;FSAF=0,2;FSAR=0,4;FSRF=317;FSRR=265;FWDB=-0.137844,-0.0474046;FXX=0.00169776;HRUN=2,2;HS_ONLY=0;LEN=2,1;MLLD=44.5726,215.432;OALT=GC,T;OID=.,.;OMAPALT=GC,TG;OPOS=107145465,107145465;OREF=CG,C;PB=.,.;PBP=.,.;QD=0.103359;RBI=0.138569,0.0683631;REFB=-0.0005775,-0.000397812;REVB=0.0141535,0.0492576;RO=538;SAF=23,2;SAR=0,4;SRF=273;SRR=265;SSEN=0,0;SSEP=0,0;SSSB=0.452949,-0.0654476;STB=0.5,0.702767;STBP=1,0.373;TYPE=mnp,snp;VARB=0,0.040045;ANN=TG|missense_variant|MODERATE|EFNB2|ENSG00000125266|transcript|ENST00000245323|protein_coding|5/5|c.925G>A|p.Gly309Ser|1075/4461|925/1002|309/333||,GC|missense_variant|MODERATE|EFNB2|ENSG00000125266|transcript|ENST00000245323|protein_coding|5/5|c.924_925delCGinsGC|p.SerGly308ArgArg|1075/4461|924/1002|308/333||	GT:AF:AO:DP:FAO:FDP:FRO:FSAF:FSAR:FSRF:FSRR:GQ:RO:SAF:SAR:SRF:SRR	0/2:0,0.0102041:23,6:589:0,6:588:582:0,2:0,4:317:265:14:538:23,2:0,4:273:265";
-				for (AnnotatedVariant annotatedVariant : new AnnotatedVariant(analysis).setAllAnnotations(header.split("\t"), line.split("\t"), sample, false)) {
+				for (AnnotatedVariant annotatedVariant : new AnnotatedVariant(analysis).setAllAnnotations(header.split("\t"), null, line.split("\t"), sample, false)) {
 					System.out.println("Does variant exists ? --> " + annotatedVariant.exist());
 					if (annotatedVariant.exist){
 						System.out.println(annotatedVariant);
-						for (String table : new String[] {
-								analysis.getTableSampleAnnotations(), 
-								analysis.getTableStaticAnnotations(), 
-								analysis.getTableGeneAnnotations(), 
-								analysis.getTableCustomAnnotations()}) {
+						for (Suffix table : Suffix.getSampleImportationAnnotations().toList()) {
 							System.out.println("Table " + table);
 							System.out.println(AnnotatedVariant.getInsertionColumnsString(analysis, table).replace(", ", "\t"));
-							System.out.println(annotatedVariant.getInsertionString(DBMS.mysql, table));
+							System.out.println(annotatedVariant.getInsertionString(DBMS.mysql));
 						}
 						System.out.println();
 						System.out.println(annotatedVariant.exportToIndentedJson());

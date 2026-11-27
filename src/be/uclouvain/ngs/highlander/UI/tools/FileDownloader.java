@@ -49,6 +49,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -68,8 +69,10 @@ import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources.Img;
 import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.dialog.AskSamplesDialog;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Report;
@@ -293,9 +296,9 @@ public class FileDownloader extends JFrame {
 					p.setStringPainted(true);
 					String project = "unknown_run";
 					try {
-						try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT run_label "
-								+ "FROM projects JOIN projects_analyses USING (project_id) "
-								+ "WHERE sample = '"+sample+"' AND analysis = '"+analysis+"'")) {
+						try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+								Table.selectFrom(Stream.of(Field.run_label), Stream.of(Field.sample, Field.analysis), analysis)
+								+ "WHERE "+Field.sample+" = '"+sample+"' AND "+Field.analysis+" = '"+analysis+"'")) {
 							if (res.next()){
 								project = res.getString(1);
 							}

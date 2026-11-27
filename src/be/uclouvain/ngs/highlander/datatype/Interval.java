@@ -33,6 +33,8 @@ import java.io.StringWriter;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -40,9 +42,12 @@ import com.google.gson.JsonParser;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.database.DBUtils;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import net.sf.samtools.SAMFileHeader;
 import net.sf.samtools.SAMFileReader;
 import net.sf.samtools.SAMTextHeaderCodec;
@@ -75,18 +80,17 @@ public class Interval implements Comparable<Interval> {
 		}
 	}
 
-	public static Set<Interval> fetchIntervals(List<Integer> variantSampleIds) throws Exception {
+	public static Set<Interval> fetchIntervals(List<VariantIds> variantIdsList) throws Exception {
 		Set<Interval> set = new TreeSet<Interval>();
-		if (!variantSampleIds.isEmpty()){
+		if (!variantIdsList.isEmpty()){
 			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-					"SELECT chr, pos, reference "
-					+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations() 
-					+ "WHERE variant_sample_id IN (" + HighlanderDatabase.makeSqlList(variantSampleIds, Integer.class) + ")"
+					Table.selectFrom(Stream.of(Field.chr, Field.pos, Field.reference), Stream.of(Field.variant_id), Highlander.getCurrentAnalysis())
+					+ "WHERE "+Field.variant_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" IN (" + HighlanderDatabase.makeSqlList(variantIdsList.stream().map(VariantIds::variant_id).collect(Collectors.toList()), Long.class) + ")"
 					)) {
 				while (res.next()){
-					String chr = res.getString("chr");
-					int pos = res.getInt("pos");
-					String ref = res.getString("reference");
+					String chr = res.getString(Field.chr.getName());
+					int pos = res.getInt(Field.pos.getName());
+					String ref = res.getString(Field.reference.getName());
 					set.add(new Interval(Highlander.getCurrentAnalysis().getReference(), chr, pos, pos+ref.length()-1));
 				}
 			}

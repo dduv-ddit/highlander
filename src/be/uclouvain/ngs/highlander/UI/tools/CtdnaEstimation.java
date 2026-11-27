@@ -42,7 +42,6 @@ import java.awt.event.ComponentListener;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -51,6 +50,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JFrame;
@@ -75,31 +77,33 @@ import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
 import be.uclouvain.ngs.highlander.datatype.filter.ComboFilter;
 import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter;
-import be.uclouvain.ngs.highlander.datatype.filter.VariantsCommonToSamples;
 import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter.ComparisonOperator;
 import be.uclouvain.ngs.highlander.datatype.filter.Filter.LogicalOperator;
+import be.uclouvain.ngs.highlander.datatype.filter.VariantsCommonToSamples;
 import be.uclouvain.ngs.highlander.datatype.filter.VariantsCommonToSamples.VCSCriterion;
 import cern.jet.stat.Probability;
 
 public class CtdnaEstimation extends JFrame {
 
 	private JTable table ;
-	private Analysis analysis;
+	private AnalysisFull analysis;
 	private Map<String, String> samples;
 	static private WaitingPanel waitingPanel;
 
-	public CtdnaEstimation(Analysis analysis, Map<String, String> samples) {
+	public CtdnaEstimation(AnalysisFull analysis, Map<String, String> samples) {
 		super();
 		this.analysis = analysis;
 		this.samples = samples;
@@ -254,9 +258,9 @@ public class CtdnaEstimation extends JFrame {
 			plasmas[index] = plasma;
 			genomics[index] = samples.get(plasma);
 			try {
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT run_label FROM projects WHERE sample = '"+plasma+"'")) {
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, Table.selectFrom(Stream.of(Field.run_label), Stream.of(Field.sample), null) + "WHERE " + Field.sample + " = '" + plasma + "'")) {
 					if (res.next()){
-						projects[index] = res.getString("run_label");
+						projects[index] = res.getString(Field.run_label.getName());
 					}else {
 						projects[index] = "unknown_project";
 					}
@@ -401,28 +405,30 @@ public class CtdnaEstimation extends JFrame {
 
 				VariantsCommonToSamples filter = new VariantsCommonToSamples(null, VCSCriteria, prefilter);
 
-				Map<Integer, String> results = filter.getResultIds(null);
+				Set<VariantIds> results = filter.getResultIds(null);
 
-				Map<Integer, Integer> genomicIdToPasmaId = new HashMap<>();
-				Map<Integer, Integer> plasmaIdToGenomicId = new HashMap<>();
+				Map<Long, Long> genomicIdToPasmaId = new HashMap<>();
+				Map<Long, Long> plasmaIdToGenomicId = new HashMap<>();
 				try (Results res = DB.select(Schema.HIGHLANDER, 
-						"SELECT variant_sample_id "
-						+ "FROM " + analysis.getFromSampleAnnotations()
-						+ analysis.getJoinProjects()
-						+ "WHERE variant_sample_id IN ("+HighlanderDatabase.makeSqlList(results.keySet(), Integer.class)+") "
-						+ "AND sample = '"+genomic+"'"
+						Table.selectFrom(Stream.of(Field.variant_project_id), Stream.of(Field.sample), analysis)
+						+ "WHERE "+Field.variant_project_id+" IN ("+HighlanderDatabase.makeSqlList(results.stream().map(VariantIds::variant_project_id).collect(Collectors.toList()), Long.class)+") "
+						+ "AND "+Field.sample+" = '"+genomic+"'"
 						)) {
 					while (res.next()) {
-						int idGenomic = res.getInt("variant_sample_id");
-						int idPlasma = -1;
-						for (int id : results.keySet()) {
-							if (id != idGenomic && results.get(id).equals(results.get(idGenomic))) {
-								idPlasma = id;
-								break;
+						long idGenomic = res.getLong(Field.variant_project_id.getName());
+						long idPlasma = -1;
+						for (VariantIds id : results) {
+							if (id.variant_project_id() != idGenomic) {
+								for (VariantIds id2 : results) {
+									if (id2.variant_project_id() == idGenomic && id2.variant_id() == id.variant_id()) {
+										idPlasma = id.variant_project_id();
+										break;
+									}
+								}
 							}
 						}
 						if (idPlasma == -1) {
-							System.err.println(idGenomic + " - " + results.get(idGenomic) + " was not found in tumor !!! Problem with filter ...");
+							System.err.println(idGenomic + " was not found in tumor !!! Problem with filter ...");
 						}else {
 							genomicIdToPasmaId.put(idGenomic,	idPlasma);
 							plasmaIdToGenomicId.put(idPlasma, idGenomic);
@@ -430,48 +436,47 @@ public class CtdnaEstimation extends JFrame {
 					}
 				}
 
-				Map<Integer, Integer> altNum = new HashMap<>();
-				Map<Integer, Integer> refNum = new HashMap<>();
+				Map<Long, Integer> altNum = new HashMap<>();
+				Map<Long, Integer> refNum = new HashMap<>();
 				//System.out.println("sample" + "\t" + "chr" + "\t" + "pos" + "\t" + "reference" + "\t" + "alternative" + "\t" + "filters" + "\t" + "read_depth" + "\t"+ "allelic_depth_ref" + "\t"+ "allelic_depth_alt" + "\t" + "zygosity" + "\t" + "exac_ac" + "\t" + "gonl_ac" + "\t" + "the1000G_AC");
 				try (Results res = DB.select(Schema.HIGHLANDER, 
-						"SELECT variant_sample_id, allelic_depth_alt, allelic_depth_ref "
-						+ "FROM " + analysis.getFromSampleAnnotations()
-						+ "WHERE variant_sample_id IN ("+HighlanderDatabase.makeSqlList(results.keySet(), Integer.class)+")"
+						Table.selectFrom(Stream.of(Field.variant_project_id), Stream.of(Field.allelic_depth_alt, Field.allelic_depth_ref), analysis)
+						+ "WHERE "+Field.variant_project_id+" IN ("+HighlanderDatabase.makeSqlList(results.stream().map(VariantIds::variant_project_id).collect(Collectors.toList()), Long.class)+")"
 						)) {
 					while (res.next()) {
-						//System.out.println(res.getString("sample") + "\t" + res.getString("chr") + "\t" + res.getString("pos") + "\t" + res.getString("reference") + "\t" + res.getString("alternative") + "\t" + res.getString("filters") + "\t" + res.getString("read_depth") + "\t" + res.getString("allelic_depth_ref") + "\t" + res.getString("allelic_depth_alt") + "\t" + res.getString("zygosity") + "\t" + res.getString("exac_ac") + "\t" + res.getString("gonl_ac") + "\t" + res.getString("the1000G_AC"));
-						int id = res.getInt("variant_sample_id");
-						altNum.put(id, res.getInt("allelic_depth_alt"));
-						refNum.put(id, res.getInt("allelic_depth_ref"));
+						//System.out.println(res.getString(Field.sample.getName()) + "\t" + res.getString(Field.chr.getName()) + "\t" + res.getString(Field.pos.getName()) + "\t" + res.getString(Field.reference.getName()) + "\t" + res.getString(Field.alternative.getName()) + "\t" + res.getString(Field.filters.getName()) + "\t" + res.getString(Field.read_depth.getName()) + "\t" + res.getString(Field.allelic_depth_ref.getName()) + "\t" + res.getString(Field.allelic_depth_alt.getName()) + "\t" + res.getString(Field.zygosity.getName()) + "\t" + res.getString(Field.exac_ac.getName()) + "\t" + res.getString(Field.gonl_ac.getName()) + "\t" + res.getString(Field.the1000G_AC.getName()));
+						long id = res.getLong(Field.variant_project_id.getName());
+						altNum.put(id, res.getInt(Field.allelic_depth_alt.getName()));
+						refNum.put(id, res.getInt(Field.allelic_depth_ref.getName()));
 					}
 				}
 
 				//System.out.println("snv" + "\t" + "alt" + "\t" + "ref" + "\t" + "Min binomial");
-				Map<Integer, Double> binomialGenomic = new LinkedHashMap<>();
-				for (int id : genomicIdToPasmaId.keySet()) {
+				Map<Long, Double> binomialGenomic = new LinkedHashMap<>();
+				for (long id : genomicIdToPasmaId.keySet()) {
 					int ref = refNum.get(id);
 					int alt = altNum.get(id);
 					binomialGenomic.put(id, Math.min(Probability.binomial(alt, alt+ref, 0.5), Probability.binomialComplemented(alt, alt+ref, 0.5)));
 					//System.out.println(results.get(id) + "\t" + altNum.get(id) + "\t" + refNum.get(id) + "\t" + binomialNormal.get(id));
 				}			
-				List<Entry<Integer, Double>> sortedList = new ArrayList<>();
-				for (Entry<Integer,Double> e : binomialGenomic.entrySet()) {				
+				List<Entry<Long, Double>> sortedList = new ArrayList<>();
+				for (Entry<Long,Double> e : binomialGenomic.entrySet()) {				
 					int pos=0;
 					while (pos < sortedList.size() && sortedList.get(pos).getValue() < e.getValue()) pos++;
 					sortedList.add(pos, e);
 				}
 				/*
-				for (Entry<Integer,Double> e : sortedList) {
+				for (Entry<Long,Double> e : sortedList) {
 					System.out.println(e.getKey() + "\t" + results.get(e.getKey()) + "\t" + e.getValue());
 				}
 				 */
-				Map<Integer, Double> binomialPlasma = new LinkedHashMap<>();
+				Map<Long, Double> binomialPlasma = new LinkedHashMap<>();
 				//System.out.println("id normal" + "\t" + "snv normal" + "\t" + "alt normal" + "\t" + "ref normal" + "\t" + "id tumor" + "\t" + "snv tumor" + "\t" + "alt tumor" + "\t" + "ref tumor" + "\t" + "binomial tumor");
 				//Remove the 10% variants with lowest p-value
 				for (int i=sortedList.size()/10 ; i < sortedList.size() ; i++) {
 					//System.out.println(sortedList.get(i).getKey() + "\t" + results.get(sortedList.get(i).getKey()) + "\t" + sortedList.get(i).getValue());
-					int idGenomic = sortedList.get(i).getKey();
-					int idPlasma = genomicIdToPasmaId.get(idGenomic);
+					long idGenomic = sortedList.get(i).getKey();
+					long idPlasma = genomicIdToPasmaId.get(idGenomic);
 					int alt = altNum.get(idPlasma);
 					int ref = refNum.get(idPlasma);
 					binomialPlasma.put(idPlasma, Math.min(Probability.binomial(alt, alt+ref, 0.5), Probability.binomialComplemented(alt, alt+ref, 0.5)));
@@ -480,14 +485,14 @@ public class CtdnaEstimation extends JFrame {
 
 				//Benjamini-Hochberg correction
 				sortedList.clear();
-				for (Entry<Integer,Double> e : binomialPlasma.entrySet()) {				
+				for (Entry<Long,Double> e : binomialPlasma.entrySet()) {				
 					int pos=0;
 					while (pos < sortedList.size() && sortedList.get(pos).getValue() < e.getValue()) pos++;
 					sortedList.add(pos, e);
 				}
-				Map<Integer, Double> critical = new LinkedHashMap<>();
+				Map<Long, Double> critical = new LinkedHashMap<>();
 				for (int i=0 ; i < sortedList.size() ; i++) {
-					int id = sortedList.get(i).getKey();
+					long id = sortedList.get(i).getKey();
 					double crit = (((i+1) * alpha ) / sortedList.size()); 
 					critical.put(id, crit);
 				}
@@ -499,11 +504,11 @@ public class CtdnaEstimation extends JFrame {
 					}
 					thresh++;
 				}
-				Map<Integer,Double> idsHemi = new LinkedHashMap<>();
-				Map<Integer,Double> idsDup = new LinkedHashMap<>();
+				Map<Long,Double> idsHemi = new LinkedHashMap<>();
+				Map<Long,Double> idsDup = new LinkedHashMap<>();
 				for (int i=0 ; i < sortedList.size() && i < thresh ; i++) {
 					//double pval = sortedList.get(i).getValue(); 
-					int id = sortedList.get(i).getKey();
+					long id = sortedList.get(i).getKey();
 					int alt = altNum.get(id);
 					int ref = refNum.get(id);
 					//Take major allele frequency
@@ -602,8 +607,11 @@ public class CtdnaEstimation extends JFrame {
 				data[row][col++] = thresh;
 				data[row][col++] = (sortedList.size() - thresh);
 				StringBuilder sb = new StringBuilder();
-				for (int id : idsHemi.keySet()) {
-					sb.append(results.get(id) + ", ");
+				for (long id : idsHemi.keySet()) {
+					results.stream()
+			    .filter(vid -> vid.variant_project_id() == id)
+			    .findFirst()
+			    .ifPresent(vid -> sb.append(vid.variant_id()).append(", "));
 				}
 				if (idsHemi.size() > 0) sb.delete(sb.length()-2, sb.length());
 				data[row][col++] = sb.toString();

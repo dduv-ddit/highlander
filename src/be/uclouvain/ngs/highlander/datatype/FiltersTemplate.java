@@ -45,16 +45,16 @@ import be.uclouvain.ngs.highlander.datatype.filter.Filter;
 public class FiltersTemplate {
 
 	private String templateName;
-	private Analysis analysis;
+	private AnalysisFull analysis;
 	private Map<String,String> filtersSaveStrings = new LinkedHashMap<>();
 
-	public FiltersTemplate(Analysis analysis, Map<String,String> filtersSaveStrings, String templateName){
+	public FiltersTemplate(AnalysisFull analysis, Map<String,String> filtersSaveStrings, String templateName){
 		this.analysis = analysis;
 		this.filtersSaveStrings = filtersSaveStrings;
 		this.templateName = templateName;
 	}
 
-	public FiltersTemplate(Analysis analysis, String templateName){
+	public FiltersTemplate(AnalysisFull analysis, String templateName){
 		this.analysis = analysis;
 		this.templateName = templateName;		
 	}
@@ -64,11 +64,11 @@ public class FiltersTemplate {
 		return templateName;
 	}
 
-	public Analysis getAnalysis(){
+	public AnalysisFull getAnalysis(){
 		return analysis;
 	}
 
-	public boolean changeAnalysis(Analysis newAnalysis) throws Exception {
+	public boolean changeAnalysis(AnalysisFull newAnalysis) throws Exception {
 		for (String filterSaveString : filtersSaveStrings.values()) {
 			Filter filter = new ComboFilter().loadCriterion(null, filterSaveString);
 			if (!filter.checkFieldCompatibility(newAnalysis)) return false;

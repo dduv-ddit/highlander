@@ -55,6 +55,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -97,13 +98,13 @@ import be.uclouvain.ngs.highlander.database.DBUtils;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
-import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.datatype.Consequence;
 import be.uclouvain.ngs.highlander.datatype.Gene;
 import be.uclouvain.ngs.highlander.datatype.Interval;
 import be.uclouvain.ngs.highlander.datatype.Reference;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
 import be.uclouvain.ngs.highlander.datatype.Variant;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
 
 /**
 * @author Raphael Helaers
@@ -516,13 +517,9 @@ public class M6AScanner extends JFrame {
 	private Map<String, Map<String, Set<Variant>>> fetchVariants(String sample) throws Exception {
 		Map<String, Map<String, Set<Variant>>> variants = new TreeMap<>(new Tools.NaturalOrderComparator(true));
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-				"SELECT "+Field.chr+", "+Field.pos+", "+Field.length+", "+Field.reference+", "+Field.alternative+", "+Field.variant_type+", "+Field.gene_ensembl+" "
-				+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-				+ Highlander.getCurrentAnalysis().getJoinStaticAnnotations()
-				+ Highlander.getCurrentAnalysis().getJoinGeneAnnotations()
-				+ Highlander.getCurrentAnalysis().getJoinProjects()
+				Table.selectFrom(Stream.of(Field.chr, Field.pos, Field.length, Field.reference, Field.alternative, Field.variant_type, Field.gene_ensembl), Stream.of(Field.sample, Field.consequence, Field.filters, Field.allelic_depth_proportion_alt, Field.allelic_depth_alt), Highlander.getCurrentAnalysis())
 				+ "WHERE "+Field.sample.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = '" + sample + "' "
-				+ "AND "+Field.snpeff_effect.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" IN ('UTR_3_DELETED','UTR_3_PRIME') "
+				+ "AND INSTR("+Field.consequence.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+", '"+Consequence.UTR_3_PRIME_VARIANT.getSequenceOntology()+"') > 0 "
 				+ "AND "+Field.filters.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = 'PASS' "
 				+ "AND "+Field.allelic_depth_proportion_alt.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" >= 0.3 "
 				+ "AND "+Field.allelic_depth_alt.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" >= 10 "
@@ -873,7 +870,7 @@ public class M6AScanner extends JFrame {
 	public static void main(String[] args) {
 		try {
 			Highlander.initialize(new Parameters(false, new File("D:\\Dropbox\\Projets\\Highlander\\config\\GEHU\\settings.xml")), 5);
-			Highlander.setCurrentAnalysis(new AnalysisFull(new Analysis("exomes_hg38")));
+			Highlander.setCurrentAnalysis(Highlander.getAnalysis("exomes_hg38"));
 			Set<String> samples = new TreeSet<>();
 			samples.add("JOYCE-HEM8-B");
 			M6AScanner scanner = new M6AScanner(samples);

@@ -31,13 +31,12 @@ package be.uclouvain.ngs.highlander.datatype.filter;
 
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Tools;
@@ -45,9 +44,13 @@ import be.uclouvain.ngs.highlander.UI.dialog.CreateMagicFilter;
 import be.uclouvain.ngs.highlander.UI.toolbar.FilteringPanel;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter.ComparisonOperator;
 
 public class PathologyFrequency extends MagicFilter {
@@ -248,13 +251,6 @@ public class PathologyFrequency extends MagicFilter {
 
 	@Override
 	public boolean checkFieldCompatibility(Analysis analysis){
-		if (!Field.variant_sample_id.hasAnalysis(analysis)) return false;
-		if (!Field.chr.hasAnalysis(analysis)) return false;
-		if (!Field.pos.hasAnalysis(analysis)) return false;
-		if (!Field.length.hasAnalysis(analysis)) return false;
-		if (!Field.reference.hasAnalysis(analysis)) return false;
-		if (!Field.alternative.hasAnalysis(analysis)) return false;
-		if (!Field.sample.hasAnalysis(analysis)) return false;
 		if (preFiltering != null && !preFiltering.checkFieldCompatibility(analysis)) return false;
 		return true;
 	}
@@ -288,65 +284,53 @@ public class PathologyFrequency extends MagicFilter {
 	}
 
 	@Override
-	public Map<Integer,String> getResultIds(Set<String> autoSamples) throws Exception {
+	public Set<VariantIds> getResultIds(Set<String> autoSamples) throws Exception {
 		nVariants = -1;
 		if (samples.isEmpty()) {
 			nVariants = 0;
-			return new HashMap<Integer, String>();
+			return new HashSet<VariantIds>();
 		}
 
 		Highlander.waitingPanel.start(true);
-		Analysis analysis = Highlander.getCurrentAnalysis();
+		AnalysisFull analysis = Highlander.getCurrentAnalysis();
 
 		Highlander.waitingPanel.setProgressString("Magic filter '" + getFilterType().getName() +"' [1/3]", true);
-		Set<Integer> idsPreFilter = new HashSet<Integer>();
+		Set<VariantIds> idsPreFilter = preFiltering.getResultIds(getAllSamples());
 		if (preFiltering != null){
-			idsPreFilter = preFiltering.getResultIds(getAllSamples()).keySet();
 			if (idsPreFilter.isEmpty()){
 				Highlander.waitingPanel.setProgressDone();
 				Highlander.waitingPanel.stop();
 				nVariants = 0;
-				return new HashMap<Integer, String>();
+				return new HashSet<VariantIds>();
 			}
 		}
 
 		Highlander.waitingPanel.setProgressString("Magic filter '" + getFilterType().getName() +"' [2/3]", true);
-		Map<Integer, String> ids = new HashMap<Integer, String>();
+		Set<VariantIds> ids = new HashSet<>();
 
 		StringBuilder query = new StringBuilder();
 		query.append(
-				"SELECT "
-						+ Field.variant_sample_id.getQuerySelectName(analysis, false)
-						+ ", " + Field.chr.getQuerySelectName(analysis, true)
-						+ ", " + Field.pos.getQuerySelectName(analysis, true)
-						+ ", " + Field.length.getQuerySelectName(analysis, true)
-						+ ", " + Field.reference.getQuerySelectName(analysis, true)
-						+ ", " + Field.alternative.getQuerySelectName(analysis, true)
+				Table.select(Stream.of(Field.variant_gene_project_id, Field.variant_gene_id, Field.variant_project_id, Field.variant_id, Field.gene_id, Field.project_id).toList(), analysis, true)
 						+ ", IFNULL(`" + field.getName() + "`,0) as `" + field.getName() + "`"
-						+ " FROM " + analysis.getFromSampleAnnotations()
-						+ analysis.getJoinStaticAnnotations()
-						+ analysis.getJoinProjects()
-						+ analysis.getJoinPathologies()
+						+ Table.from(Stream.of(Field.variant_gene_project_id, Field.variant_gene_id, Field.variant_project_id, Field.variant_id, Field.gene_id, Field.project_id), analysis)
+						+ Table.join(Suffix.pathologies)
 						/*
-						 * Variants with a frequency of zero in a pathology have no record for that pathology in analysis.getTableAlleleFrequenciesPerPathology()
+						 * Variants with a frequency of zero in a pathology have no record for that pathology in Table.get(Suffix._allele_frequencies_per_pathology, analysis)
 						 * So we need to first do a join with all pathologies
-						 * then a left join with analysis.getTableAlleleFrequenciesPerPathology(), and replacing null values by zero for the filter to work
+						 * then a left join with Table.get(Suffix._allele_frequencies_per_pathology, analysis), and replacing null values by zero for the filter to work
 						 */ 
-						+ "INNER JOIN `"+analysis.getTablePathologies()+"` as `FreqPatho` " 
-						+ "LEFT JOIN `"+analysis.getTableAlleleFrequenciesPerPathology()+"` "
-								+ "ON `FreqPatho`.`pathology_id` = `"+analysis.getTableAlleleFrequenciesPerPathology()+"`.`pathology_id` "
-								+ "AND `"+analysis.getTableAlleleFrequenciesPerPathology()+"`.`pos` = `"+analysis.getTableSampleAnnotations()+"`.`pos` "
-								+ "AND `"+analysis.getTableAlleleFrequenciesPerPathology()+"`.`alternative` = `"+analysis.getTableSampleAnnotations()+"`.`alternative` "
-								+ "AND `"+analysis.getTableAlleleFrequenciesPerPathology()+"`.`reference` = `"+analysis.getTableSampleAnnotations()+"`.`reference` "
-								+ "AND `"+analysis.getTableAlleleFrequenciesPerPathology()+"`.`chr` = `"+analysis.getTableSampleAnnotations()+"`.`chr` "
-								+ "AND `"+analysis.getTableAlleleFrequenciesPerPathology()+"`.`length` = `"+analysis.getTableSampleAnnotations()+"`.`length` "
+						+ "INNER JOIN "+Table.quoted(Suffix.pathologies)+" as `FreqPatho` " 
+						+ "LEFT JOIN "+Table.quoted(Suffix._allele_frequencies_per_pathology, analysis)+" "
+								+ "ON `FreqPatho`.`"+Field.pathology_id+"` = "+Table.quoted(Suffix._allele_frequencies_per_pathology, analysis)+".`"+Field.pathology_id+"` "
+								+ "AND "+Table.quoted(Suffix._allele_frequencies_per_pathology, analysis)+".`"+Field.variant_id+"` = "+Table.quoted(Suffix._variants, analysis)+".`"+Field.variant_id+"` "
 						+ "WHERE "
 						+ Field.sample.getQueryWhereName(analysis, false) + " IN ("+HighlanderDatabase.makeSqlList(samples, String.class)+") "
-						+ "AND `FreqPatho`.`pathology` = '"+pathology+"' "
+						+ "AND `FreqPatho`.`"+Field.pathology+"` = '"+pathology+"' "
 						+ "AND IFNULL(`"+field.getName()+"`,0) "+compop.getSql()+" " + value
 						);
-		if (!idsPreFilter.isEmpty()) 
-				query.append(" AND "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" IN ("+HighlanderDatabase.makeSqlList(idsPreFilter, Integer.class)+")");
+		if (preFiltering != null){
+			query.append(" AND "+ HighlanderDatabase.makeVariantIdsWhereClause(analysis, false, idsPreFilter));
+		}
 
 		Tools.print("Submitting query to the database ("+getFilterType().getName()+" filter): ");
 		System.out.println(query.toString());
@@ -357,11 +341,17 @@ public class PathologyFrequency extends MagicFilter {
 			if (count != -1) Highlander.waitingPanel.setProgressMaximum(count);
 			while (res.next()){
 				Highlander.waitingPanel.setProgressValue(progress++);
-				int id = res.getInt(Field.variant_sample_id.getName());
-				String uniqueVariant = res.getString(Field.chr.getName()) + "-" + res.getInt(Field.pos.getName()) + "-" + res.getInt(Field.length.getName()) + "-" + res.getString(Field.reference.getName()) + "-" + res.getString(Field.alternative.getName());
-				ids.put(id, uniqueVariant);
+				ids.add(new VariantIds(
+						res.getLong(Field.variant_gene_project_id.getName(), -1),
+						res.getLong(Field.variant_gene_id.getName()),
+						res.getLong(Field.variant_project_id.getName()),
+						res.getLong(Field.variant_id.getName()),
+						res.getInt(Field.gene_id.getName()),
+						res.getInt(Field.project_id.getName())
+						));
 			}
 		}
+		Tools.print("Query results retreived");
 
 		Highlander.waitingPanel.setProgressDone();
 		Highlander.waitingPanel.stop();

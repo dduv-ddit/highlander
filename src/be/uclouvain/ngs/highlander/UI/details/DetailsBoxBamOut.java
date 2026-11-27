@@ -38,6 +38,7 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import javax.swing.JLabel;
 import javax.swing.JProgressBar;
@@ -46,8 +47,12 @@ import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Tools.HttpUtility;
 import be.uclouvain.ngs.highlander.UI.tools.BamViewer;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull.VariantCaller;
 import be.uclouvain.ngs.highlander.datatype.Interval;
@@ -62,8 +67,8 @@ import be.uclouvain.ngs.highlander.datatype.Variant;
  */
 public class DetailsBoxBamOut extends DetailsBoxAlignment {
 
-	public DetailsBoxBamOut(int variantId, DetailsPanel mainPanel){
-		super(variantId, mainPanel);
+	public DetailsBoxBamOut(VariantIds variantIds, DetailsPanel mainPanel){
+		super(variantIds, mainPanel);
 	}
 
 	@Override
@@ -81,20 +86,17 @@ public class DetailsBoxBamOut extends DetailsBoxAlignment {
 			AnalysisFull analysis = Highlander.getCurrentAnalysis();
 			if (analysis.getVariantCaller() == VariantCaller.GATK || analysis.getVariantCaller() == VariantCaller.MUTECT) {
 				String sample = "";
-				int project_id = -1;
+				int project_id = variantIds.project_id();
 				try (Results res = DB.select(Schema.HIGHLANDER, 
-						"SELECT sample, project_id "
-						+ "FROM " +	analysis.getFromSampleAnnotations()
-						+ analysis.getJoinProjects()
-						+	" WHERE variant_sample_id = " + variantSampleId
+						Table.selectFrom(Stream.of(Field.sample), Stream.of(Field.project_id), analysis)
+						+	"WHERE " + Field.project_id + " = " + project_id
 						)) {
 					if (res.next()){
-						sample = res.getString("sample");
-						project_id = res.getInt("project_id");
+						sample = res.getString(Field.sample.getName());
 					}
 				}
 				if (sample.length() > 0){
-					Variant variant = new Variant(variantSampleId);
+					Variant variant = new Variant(variantIds.variant_id(), Field.variant_id, analysis);
 					URL url = new URI(analysis.getBamURL(sample).replaceAll(analysis.toString(), "bamout").replace(".bam", "_"+variant.getChromosome()+"_"+variant.getPosition()+".bam")).toURL();
 					if (!Tools.exists(url.toString())){
 						bar.setIndeterminate(true);
@@ -104,11 +106,12 @@ public class DetailsBoxBamOut extends DetailsBoxAlignment {
 						Reference reference = analysis.getReference();					
 						String normal = "";
 						try (Results res = DB.select(Schema.HIGHLANDER, 
-								"SELECT p.sample, p2.sample as normal "
-								+ "FROM projects as p "
-								+ "LEFT JOIN projects as p2 ON p2.project_id = p.normal_id "
-								+ "LEFT JOIN projects_analyses as pa ON pa.project_id = p.project_id "
-								+ "WHERE p.project_id = "+project_id+" AND analysis = '"+analysis+"'"
+								"SELECT p."+Field.sample+", p2."+Field.sample+" as normal "
+								+ Table.from(Suffix.projects)+" as p "
+								+ Table.join(Suffix.projects_info, "pi")
+								+ "LEFT JOIN "+Table.quoted(Suffix.projects)+" as p2 ON p2."+Field.project_id+" = pi.normal_id "
+								+ "LEFT JOIN "+Table.quoted(Suffix.projects_analyses)+" as pa ON pa."+Field.project_id+" = p."+Field.project_id+" "
+								+ "WHERE p."+Field.project_id+" = "+project_id+" AND "+Field.analysis+" = '"+analysis+"'"
 								)) {
 							if (res.next()){
 								normal = res.getString("normal");

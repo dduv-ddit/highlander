@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
@@ -88,7 +89,9 @@ import be.uclouvain.ngs.highlander.UI.table.HeatMap.ConversionMethod;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 public class PedigreeChecker extends JFrame {
 
@@ -113,7 +116,7 @@ public class PedigreeChecker extends JFrame {
 
 	static private WaitingPanel waitingPanel;
 
-	private Analysis analysis = Highlander.getCurrentAnalysis();
+	private AnalysisFull analysis = Highlander.getCurrentAnalysis();
 
 	public PedigreeChecker(Set<String> samples){
 		super();
@@ -295,15 +298,13 @@ public class PedigreeChecker extends JFrame {
 				for (String sample : samples){
 					waitingPanel.setProgressValue(++count);
 					String query = 
-							"SELECT MIN(`"+Field.dbsnp_id.getName()+"`) as "+Field.dbsnp_id.getName()+" "
-									+ "FROM "+analysis.getFromSampleAnnotations()
-									+ analysis.getJoinStaticAnnotations()
-									+ analysis.getJoinProjects()
+							"SELECT MIN(`"+Field.existing_variation.getName()+"`) as "+Field.existing_variation.getName()+" "
+									+ Table.from(Stream.of(Field.existing_variation, Field.sample, Field.gnomade_af, Field.read_depth, Field.variant_id), analysis)
 									+	"WHERE "+Field.sample.getQueryWhereName(analysis, false)+" = '"+sample+"' "
-									+ "AND "+Field.dbsnp_id.getQueryWhereName(analysis, false)+" IS NOT NULL "
-									+ "AND "+Field.gnomad_wes_af.getQueryWhereName(analysis, false)+" >= 0.05 "
+									+ "AND "+Field.existing_variation.getQueryWhereName(analysis, false)+" IS NOT NULL "
+									+ "AND "+Field.gnomade_af.getQueryWhereName(analysis, false)+" >= 0.05 "
 									+ "AND "+Field.read_depth.getQueryWhereName(analysis, false)+" > 10 " 
-									+ "GROUP BY `pos`,`chr`,`alternative`,`reference`,`length`"
+									+ "GROUP BY `"+Field.variant_id+"`"
 									;
 					try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, query)) {
 						Set<String> set = new HashSet<String>();
@@ -314,14 +315,12 @@ public class PedigreeChecker extends JFrame {
 					}
 					try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
 							"SELECT "+Field.zygosity.getQuerySelectName(analysis, false)+", COUNT(*) "
-									+ "FROM "+analysis.getFromSampleAnnotations()
-									+ analysis.getJoinStaticAnnotations()
-									+ analysis.getJoinProjects()
+									+ Table.from(Stream.of(Field.zygosity, Field.sample, Field.chr, Field.gnomade_af, Field.read_depth, Field.variant_id), analysis)
 									+ "WHERE "+Field.sample.getQueryWhereName(analysis, false)+" = '"+sample+"' "
 									+ "AND "+Field.chr.getQueryWhereName(analysis, false)+" = 'X' "
-									+ "AND "+Field.gnomad_wes_af.getQueryWhereName(analysis, false)+" > 0.2 "
+									+ "AND "+Field.gnomade_af.getQueryWhereName(analysis, false)+" > 0.2 "
 									+ "AND "+Field.read_depth.getQueryWhereName(analysis, false)+" > 10 "
-									+ "GROUP BY `pos`,`chr`,`alternative`,`reference`,`length`,`zygosity`"
+									+ "GROUP BY `"+Field.variant_id+"`,`"+Field.zygosity+"`"
 							)){
 						int x=1;
 						int y=0;
@@ -628,18 +627,27 @@ public class PedigreeChecker extends JFrame {
 	 * @param analysis
 	 * @throws Exception
 	 */
-	public static void checkDuplicateIndividuals(Analysis analysis) throws Exception {
+	public static void checkDuplicateIndividuals(AnalysisFull analysis) throws Exception {
 		System.out.println("Getting samples information");
 		Map<Integer, Set<String>> variants = new TreeMap<Integer,Set<String>>();
 		Map<Integer, String> samples = new TreeMap<>();
 		Map<Integer, String> individuals = new TreeMap<>();
 		Map<Integer, String> comments = new TreeMap<>();
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT project_id, sample, individual, comments FROM projects JOIN projects_analyses USING (project_id) WHERE analysis = '"+analysis+"'")) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER,
+				"SELECT "
+						+Field.project_id.getQuerySelectName(analysis, false)+", "
+						+Field.sample.getQuerySelectName(analysis, false)+", "
+						+Field.individual.getQuerySelectName(analysis, false)+", "
+						+"comments "
+						+ Table.from(Suffix.projects)
+						+ Table.join(Suffix.projects_info)
+						+ Table.join(Suffix.projects_analyses)
+						+ " WHERE "+Field.analysis+" = '"+analysis+"'")) {
 			while (res.next()){
-				int project_id = res.getInt(1);
+				int project_id = res.getInt(Field.project_id.getName());
 				variants.put(project_id, new HashSet<String>());					
-				samples.put(project_id, res.getString("sample"));
-				individuals.put(project_id, res.getString("individual"));
+				samples.put(project_id, res.getString(Field.sample.getName()));
+				individuals.put(project_id, res.getString(Field.individual.getName()));
 				comments.put(project_id, res.getString("comments"));
 			}
 		}
@@ -648,14 +656,13 @@ public class PedigreeChecker extends JFrame {
 		for (int project_id : variants.keySet()){
 			System.out.println("sample " + (++count) + "/" + variants.size());
 			String query = 
-					"SELECT MIN(`"+Field.dbsnp_id.getName()+"`) as "+Field.dbsnp_id.getName()+" "
-							+ "FROM "+analysis.getFromSampleAnnotations()
-							+ analysis.getJoinStaticAnnotations()
+					"SELECT MIN(`"+Field.existing_variation.getName()+"`) as "+Field.existing_variation.getName()+" "
+							+ Table.from(Stream.of(Field.existing_variation, Field.project_id, Field.sample, Field.gnomade_af, Field.read_depth, Field.variant_id), analysis)
 							+	"WHERE "+Field.project_id.getQueryWhereName(analysis, false)+" = "+project_id+" "
-							+ "AND "+Field.dbsnp_id.getQueryWhereName(analysis, false)+" IS NOT NULL "
-							+ "AND "+Field.gnomad_wes_af.getQueryWhereName(analysis, false)+" >= 0.05 "
+							+ "AND "+Field.existing_variation.getQueryWhereName(analysis, false)+" IS NOT NULL "
+							+ "AND "+Field.gnomade_af.getQueryWhereName(analysis, false)+" >= 0.05 "
 							+ "AND "+Field.read_depth.getQueryWhereName(analysis, false)+" > 10 " 
-							+ "GROUP BY `pos`,`chr`,`alternative`,`reference`,`length`"
+							+ "GROUP BY `"+Field.variant_id+"`"
 							;
 			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, query, true)) {
 				while (res.next()){
@@ -692,7 +699,7 @@ public class PedigreeChecker extends JFrame {
 		try {
 			Highlander.initialize(new Parameters(false, new File("config\\GEHU admin\\settings.xml")), 5);
 			//checkDuplicateIndividuals(new Analysis("panels_hg38"));
-			checkDuplicateIndividuals(new Analysis("exomes_hg38"));
+			//checkDuplicateIndividuals(new Analysis("exomes_hg38"));
 		}catch(Exception ex) {
 			ex.printStackTrace();
 		}

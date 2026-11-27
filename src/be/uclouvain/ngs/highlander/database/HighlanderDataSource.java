@@ -51,7 +51,6 @@ public class HighlanderDataSource {
 
 	public HighlanderDataSource(Parameters parameters, int maxPoolSize) {
 		this.P = parameters;  		
-		if (dbms == DBMS.hsqldb) System.setProperty("textdb.allow_full_path","true");
 		//Can be set to "trace", "debug", "info", "warn", "error" or "off"
 		System.setProperty("org.slf4j.simpleLogger.log.com.zaxxer.hikari","warn");
 		//Doesn't work ... and don't figure why ...
@@ -66,13 +65,7 @@ public class HighlanderDataSource {
 		compression = P.isDbMainCompression();  						
 		database = parameters.getSchemaHighlander();
 		switch(dbms){
-		case hsqldb:
-			config.addDataSourceProperty( "shutdown" , "true" );
-			//Etait dans LocalHsqldbDatabase
-			config.addDataSourceProperty( "hsqldb.write_delay" , "false" );
-			config.addDataSourceProperty( "allow_empty_batch" , "true" );
-			config.setJdbcUrl("jdbc:"+dbms+":file:"+database);
-			break;
+		case mysql:
 		default:
 			config.setJdbcUrl("jdbc:"+dbms+"://" + dbHost + "/" + database);
 			break;
@@ -87,6 +80,7 @@ public class HighlanderDataSource {
 		config.addDataSourceProperty( "prepStmtCacheSize" , "250" );
 		config.addDataSourceProperty( "prepStmtCacheSqlLimit" , "2048" );
 		config.addDataSourceProperty( "allowUrlInLocalInfile" , "true" );
+		config.addDataSourceProperty( "allowLoadLocalInfile" , "true" );
 		if (compression) config.addDataSourceProperty( "useCompression" , "true" );
 		datasource = new HikariDataSource( config );
 		//datasource.setLeakDetectionThreshold(10 * 1000);

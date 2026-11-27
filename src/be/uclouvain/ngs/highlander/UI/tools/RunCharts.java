@@ -64,8 +64,11 @@ import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.charts.BarChart;
 import be.uclouvain.ngs.highlander.UI.dialog.CreateRunSelection;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.RunNGS;
 import ca.odell.glazedlists.EventList;
@@ -340,18 +343,20 @@ public class RunCharts extends JFrame {
 					dbField = field.replace(db+"_", "");
 					if (order.equals("value")) order = dbField;
 					query = "SELECT * "
-							+ "FROM projects "
-							+ "JOIN pathologies USING (pathology_id) "
-							+ "LEFT JOIN populations USING (population_id) "
-							+ "JOIN projects_analyses USING (project_id) "
-							+ "WHERE analysis = '"+db+"' AND " + selection.toString() + " ORDER BY " + order;
+							+ Table.from(Suffix.projects)
+							+ Table.join(Suffix.projects_info)
+							+ Table.join(Suffix.pathologies)
+							+ Table.join(Suffix.populations)
+							+ Table.join(Suffix.projects_analyses)
+							+ "WHERE "+Field.analysis+" = '"+db+"' AND " + selection.toString() + " ORDER BY " + order;
 				}else{
 					dbField = field;
 					if (order.equals("value")) order = dbField;
 					query = "SELECT * "
-							+ "FROM projects "
-							+ "JOIN pathologies USING (pathology_id) "
-							+ "LEFT JOIN populations USING (population_id) "
+							+ Table.from(Suffix.projects)
+							+ Table.join(Suffix.projects_info)
+							+ Table.join(Suffix.pathologies)
+							+ Table.join(Suffix.populations)
 							+ "WHERE " + selection.toString() + " ORDER BY " + order;
 				}
 				List<String> runs = new ArrayList<String>();
@@ -377,17 +382,19 @@ public class RunCharts extends JFrame {
 					query = "SELECT run_id, run_date, run_name, run_label, "
 							+ "MIN(sequencing_target) as sequencing_target, MIN(platform) as platform, MIN(outsourcing) as outsourcing, MIN(pathology) as pathology, MIN(sample_type) as sample_type, "
 							+ "MIN(kit) as kit, MIN(read_length) as read_length, MIN(pair_end) as pair_end, AVG("+dbField+") as avg "
-							+ "FROM projects as p "
-							+ "JOIN pathologies USING (pathology_id) "
-							+ "JOIN projects_analyses as a USING (project_id) "
-							+ "WHERE analysis = '"+db+"' AND " + selection.toString() + " "
+							+ Table.from(Suffix.projects)
+							+ Table.join(Suffix.projects_info)
+							+ Table.join(Suffix.pathologies)
+							+ Table.join(Suffix.projects_analyses)
+							+ "WHERE "+Field.analysis+" = '"+db+"' AND " + selection.toString() + " "
 							+ "GROUP BY run_id, run_date, run_name, run_label ORDER BY " + order;
 				}else{
 					query = "SELECT run_id, run_date, run_name, run_label, "
 							+ "MIN(sequencing_target) as sequencing_target, MIN(platform) as platform, MIN(outsourcing) as outsourcing, MIN(pathology) as pathology, MIN(sample_type) as sample_type, "
 							+ "MIN(kit) as kit, MIN(read_length) as read_length, MIN(pair_end) as pair_end, AVG("+field+") as avg "
-							+ "FROM projects "
-							+ "JOIN pathologies USING (pathology_id) "
+							+ Table.from(Suffix.projects)
+							+ Table.join(Suffix.projects_info)
+							+ Table.join(Suffix.pathologies)
 							+ "WHERE " + selection.toString() + " "
 							+ "GROUP BY run_id, run_date, run_name, run_label ORDER BY " + order;
 				}

@@ -122,6 +122,8 @@ import be.uclouvain.ngs.highlander.database.Field.SampleType;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull.VariantCaller;
 import be.uclouvain.ngs.highlander.datatype.Interval;
@@ -1141,7 +1143,7 @@ public class IonImporter extends JFrame {
 			}else{
 				o = o.toString().replace('_', '-').trim().replace(' ', '-');
 				try{
-					try (Results res = DB.select(Schema.HIGHLANDER, "SELECT COUNT(*) FROM projects WHERE platform IN ('ION_TORRENT','PROTON') AND sample = '"+DB.format(Schema.HIGHLANDER, o.toString().trim()+panel)+"'")) {
+					try (Results res = DB.select(Schema.HIGHLANDER, "SELECT COUNT(*) "+Table.from(Suffix.projects)+" WHERE "+Field.platform+" IN ('ION_TORRENT','PROTON') AND "+Field.sample+" = '"+DB.format(Schema.HIGHLANDER, o.toString().trim()+panel)+"'")) {
 						if (res.next()){
 							int count = res.getInt(1);
 							if (count > 0) exists = true;
@@ -1213,15 +1215,16 @@ public class IonImporter extends JFrame {
 						String sample = DB.format(Schema.HIGHLANDER, table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(SAMPLE))).toString().replace('_', '-').trim().replace(' ', '-')+"."+panel);
 						if (checkSample(row) == 2){
 							int id = -1;
-							try (Results rs = DB.select(Schema.HIGHLANDER, "SELECT project_id FROM projects WHERE platform IN ('ION_TORRENT','PROTON') AND sample = '"+sample+"'")){
+							try (Results rs = DB.select(Schema.HIGHLANDER, "SELECT "+Field.project_id+" "+Table.from(Suffix.projects)+Table.join(Suffix.projects_info)+"WHERE platform IN ('ION_TORRENT','PROTON') AND "+Field.sample+" = '"+sample+"'")){
 								if (rs.next()){
 									id = rs.getInt(1);
 								}
 							}
 							if (id >= 0){
-								DB.update(Schema.HIGHLANDER, "DELETE FROM projects WHERE project_id = " + id);
-								DB.update(Schema.HIGHLANDER, "DELETE FROM `projects_users` WHERE `project_id` = "+id);
-								DB.update(Schema.HIGHLANDER, "DELETE FROM `projects_analyses` WHERE `project_id` = "+id);
+								DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects)+" WHERE `"+Field.project_id+"` = " + id);
+								DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects_info)+" WHERE `"+Field.project_id+"` = " + id);
+								DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects_users)+" WHERE `"+Field.project_id+"` = "+id);
+								DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects_analyses)+" WHERE `"+Field.project_id+"` = "+id);
 							}
 							DB.update(Schema.HIGHLANDER, "DELETE FROM ion_importer WHERE BAM = '"+table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(BAM))).toString()+"' AND ANALYSIS = '"+projectBox.getSelectedItem().toString()+"'");
 						}
@@ -1242,16 +1245,18 @@ public class IonImporter extends JFrame {
 								" `PERSON_IN_CHARGE` = '"+table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(PERSON_IN_CHARGE)))+"'," +
 								((table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(COMMENTS))) != null)?"`COMMENTS` = '"+DB.format(Schema.HIGHLANDER, table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(COMMENTS))).toString())+"', ":"`COMMENTS` = '', ") + 
 								" `ANALYSIS` = '"+projectBox.getSelectedItem().toString()+"'");
-						int id = DB.insertAndGetAutoId(Schema.HIGHLANDER, "INSERT INTO `projects` SET" +
+						int id = (int)DB.insertAndGetAutoId(Schema.HIGHLANDER, "INSERT INTO "+Table.quoted(Suffix.projects)+" SET" +
+								" `sample` = '"+sample+"', " +
+								" `pathology_id` = "+pathologies.get(table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(PATHOLOGY))).toString())+", " +
+								" `population_id` = "+((table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(POPULATION))) != null && table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(POPULATION))).toString().length() > 0)?populations.get(table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(POPULATION))).toString()):"NULL")+", ");
+						DB.insert(Schema.HIGHLANDER, "INSERT INTO "+Table.quoted(Suffix.projects_info)+" SET" +
+								" `project_id` = "+id+", " +
 								" `sequencing_target` = 'Panel', " +
 								" `platform` = '"+((Platform)platformBox.getSelectedItem()).toString()+"', " +
 								" `outsourcing` = 'PGEN', " +
 								" `family` = '"+table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(FAMILY))).toString().replace('_', '-').trim().replace(' ', '-')+"', " +
 								" `individual` = '"+table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(INDIVIDUAL))).toString().replace('_', '-').trim().replace(' ', '-')+"', " +
-								" `sample` = '"+sample+"', " +
 								" `index_case` = "+((table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(INDEX))).toString().equals("YES")) ? 1 : 0)+", " +
-								" `pathology_id` = "+pathologies.get(table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(PATHOLOGY))).toString())+", " +
-								" `population_id` = "+((table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(POPULATION))) != null && table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(POPULATION))).toString().length() > 0)?populations.get(table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(POPULATION))).toString()):"NULL")+", "+
 								" `sample_type` = '"+table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(TYPE)))+"', " +
 								" `barcode` = '"+table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(BARCODE)))+"', " +
 								" `kit` = '"+kitField.getText()+"', " +
@@ -1265,7 +1270,7 @@ public class IonImporter extends JFrame {
 								" `run_label` = '"+table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(RUN_ID)))+"_"+table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(RUN_DATE))).toString().replace("-", "_")+"_"+DB.format(Schema.HIGHLANDER, table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(PANEL_NAME))).toString().substring(1))+"', " +
 								((table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(COMMENTS))) != null)?"`comments` = '"+DB.format(Schema.HIGHLANDER, table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(COMMENTS))).toString())+"'":"`comments` = ''"));
 						for (String user : table.getValueAt(row, table.convertColumnIndexToView(model.getColumn(PERSON_IN_CHARGE))).toString().split(",")){
-							DB.insert(Schema.HIGHLANDER, "INSERT INTO `projects_users` SET `project_id` = "+id+", `username` = '"+user+"'");
+							DB.insert(Schema.HIGHLANDER, "INSERT INTO "+Table.quoted(Suffix.projects_users)+" SET `"+Field.project_id+"` = "+id+", `username` = '"+user+"'");
 						}
 					}		
 					String project = ""+table.getValueAt(selection[0], table.convertColumnIndexToView(model.getColumn(RUN_ID)));
@@ -1827,9 +1832,9 @@ public class IonImporter extends JFrame {
 	
 	public Map<String, Integer> listPathologies() throws Exception {
 		Map<String, Integer> pathologies = new TreeMap<>();
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * FROM pathologies")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * " + Table.from(Suffix.pathologies))) {
 			while(res.next()){
-				pathologies.put(res.getString("pathology"), res.getInt("pathology_id"));
+				pathologies.put(res.getString(Field.pathology.getName()), res.getInt(Field.pathology_id.getName()));
 			}
 		}
 		return pathologies;
@@ -1837,9 +1842,9 @@ public class IonImporter extends JFrame {
 
 	public Map<String, Integer> listPopulations() throws Exception {
 		Map<String, Integer> populations = new TreeMap<>();
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * FROM populations")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * " + Table.from(Suffix.populations))) {
 			while(res.next()){
-				populations.put(res.getString("population"), res.getInt("population_id"));
+				populations.put(res.getString(Field.population.getName()), res.getInt(Field.population_id.getName()));
 			}
 		}
 		return populations;
@@ -2008,7 +2013,7 @@ public class IonImporter extends JFrame {
 																" `positions` = '"+DB.format(Schema.HIGHLANDER, poslist.toString())+"'");
 														System.out.println("Uploading BED file to Highlander Server");
 														//Torrent Variant Caller doesn't like first commented line, so remove it
-														//TODO sort the bed file by chr:pos, it's not always the case
+														//TODO LONGTERM - sort the bed file by chr:pos, it's not always the case
 														File tmp = File.createTempFile(code+".bed", "");
 														try (BufferedReader br = new BufferedReader(new FileReader(bed))){
 															try (BufferedWriter bw = new BufferedWriter(new FileWriter(tmp))){

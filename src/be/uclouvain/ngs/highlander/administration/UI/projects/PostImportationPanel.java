@@ -63,7 +63,6 @@ public class PostImportationPanel extends ManagerPanel {
 		JPanel scrollPanel = new JPanel(new GridBagLayout());
 		int row = 0;
 		scrollPanel.add(getTabAlleleFrequencies(), new GridBagConstraints(0, row++, 1, 1, 1.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.BOTH, new Insets(5, 5, 5, 5), 0, 0));
-		scrollPanel.add(getTabPossibleValues(), new GridBagConstraints(0, row++, 1, 1, 1.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.BOTH, new Insets(5, 5, 5, 5), 0, 0));
 		scrollPanel.add(getTabWarnUsers(), new GridBagConstraints(0, row++, 1, 1, 1.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.BOTH, new Insets(5, 5, 5, 5), 0, 0));
 		scrollPanel.add(new JPanel(), new GridBagConstraints(0, row++, 1, 1, 1.0, 1.0, GridBagConstraints.WEST, GridBagConstraints.BOTH, new Insets(5, 5, 5, 5), 0, 0));
 		JScrollPane scroll = new  JScrollPane(scrollPanel);
@@ -141,9 +140,9 @@ public class PostImportationPanel extends ManagerPanel {
 		return panel;				
 	}
 
-	private JPanel getTabPossibleValues(){
+	private JPanel getTabAlleleFrequencies(){
 		JPanel panel = new JPanel(new BorderLayout());
-		panel.setBorder(BorderFactory.createTitledBorder("Update possible values"));
+		panel.setBorder(BorderFactory.createTitledBorder("Allele frequencies / possible values update"));
 
 		JPanel panelArguments = new JPanel(new BorderLayout());
 		panel.add(panelArguments, BorderLayout.NORTH);
@@ -152,18 +151,18 @@ public class PostImportationPanel extends ManagerPanel {
 		panelAnalyses.add(new JLabel("Analyses: "));
 		for (Analysis a : manager.getAvailableAnalysesAsArray()){
 			JCheckBox check = new JCheckBox(a.toString());
-			possibleValuesAnalyses.add(check);
+			statisticsAnalyses.add(check);
 			panelAnalyses.add(check);
 		}
 		panelArguments.add(panelAnalyses, BorderLayout.NORTH);
 
 
 		JPanel panelLaunch = new JPanel(new WrapLayout(FlowLayout.LEADING, 10, 5));
-		JButton launch = new JButton(" Update possible values ");
-		panelLaunch.add(launch);
+		JButton changeStatsButton = new JButton(" Update allele frequencies and possible values ");
+		panelLaunch.add(changeStatsButton);
 		panel.add(panelLaunch, BorderLayout.SOUTH);
 
-		launch.addActionListener(new ActionListener() {
+		changeStatsButton.addActionListener(new ActionListener() {
 
 			@Override
 			public void actionPerformed(ActionEvent e) {
@@ -171,7 +170,7 @@ public class PostImportationPanel extends ManagerPanel {
 					@Override
 					public void run(){
 						List<AnalysisFull> analyses = new ArrayList<>();
-						for (JCheckBox box : possibleValuesAnalyses){
+						for (JCheckBox box : statisticsAnalyses){
 							if (box.isSelected()){
 								for (AnalysisFull a : manager.getAvailableAnalysesAsArray()){
 									if (a.toString().equalsIgnoreCase(box.getText())){
@@ -190,76 +189,7 @@ public class PostImportationPanel extends ManagerPanel {
 						manager.startRedirectSystemOut();
 						try{
 							ProjectManager.toConsole("-----------------------------------------------------");
-							ProjectManager.getDbBuilder().computePossibleValues(analyses);
-						}catch(Exception ex){
-							ProjectManager.toConsole(ex);
-						}
-						manager.stopRedirectSystemOut();
-						SwingUtilities.invokeLater(new Runnable() {
-							@Override
-							public void run() {
-								waitingPanel.setVisible(false);
-								waitingPanel.stop();
-							}
-						});
-					}
-				}, "PostImportationPanel.computePossibleValues").start();
-			}
-		});
-
-		return panel;				
-	}
-
-	private JPanel getTabAlleleFrequencies(){
-		JPanel panel = new JPanel(new BorderLayout());
-		panel.setBorder(BorderFactory.createTitledBorder("Allele frequencies update"));
-
-		JPanel panelArguments = new JPanel(new BorderLayout());
-		panel.add(panelArguments, BorderLayout.NORTH);
-
-		JPanel panelAnalyses = new JPanel(new WrapLayout(FlowLayout.LEADING, 10, 5));		
-		panelAnalyses.add(new JLabel("Analyses: "));
-		for (Analysis a : manager.getAvailableAnalysesAsArray()){
-			JCheckBox check = new JCheckBox(a.toString());
-			statisticsAnalyses.add(check);
-			panelAnalyses.add(check);
-		}
-		panelArguments.add(panelAnalyses, BorderLayout.NORTH);
-
-
-		JPanel panelLaunch = new JPanel(new WrapLayout(FlowLayout.LEADING, 10, 5));
-		JButton changeStatsButton = new JButton(" Update allele frequencies ");
-		panelLaunch.add(changeStatsButton);
-		panel.add(panelLaunch, BorderLayout.SOUTH);
-
-		changeStatsButton.addActionListener(new ActionListener() {
-
-			@Override
-			public void actionPerformed(ActionEvent e) {
-				new Thread(new Runnable(){
-					@Override
-					public void run(){
-						List<Analysis> analyses = new ArrayList<>();
-						for (JCheckBox box : statisticsAnalyses){
-							if (box.isSelected()){
-								for (Analysis a : manager.getAvailableAnalysesAsArray()){
-									if (a.toString().equalsIgnoreCase(box.getText())){
-										analyses.add(a);
-									}
-								}
-							}
-						}
-						SwingUtilities.invokeLater(new Runnable() {
-							@Override
-							public void run() {
-								waitingPanel.setVisible(true);
-								waitingPanel.start();
-							}
-						});						
-						manager.startRedirectSystemOut();
-						try{
-							ProjectManager.toConsole("-----------------------------------------------------");
-							ProjectManager.getDbBuilder().computeAlleleFrequencies(analyses, false);
+							ProjectManager.getDbBuilder().computeAllelesAndPossibleValues(analyses);
 						}catch(Exception ex){
 							ProjectManager.toConsole(ex);
 						}
@@ -273,54 +203,6 @@ public class PostImportationPanel extends ManagerPanel {
 						});
 					}
 				}, "PostImportationPanel.updateAlleleFrequencies").start();
-			}
-		});
-
-		JButton geneStatsButton = new JButton(" Update allele frequencies per pathology ");
-		panelLaunch.add(geneStatsButton);
-		panel.add(panelLaunch, BorderLayout.SOUTH);
-
-		geneStatsButton.addActionListener(new ActionListener() {
-
-			@Override
-			public void actionPerformed(ActionEvent e) {
-				new Thread(new Runnable(){
-					@Override
-					public void run(){
-						List<Analysis> analyses = new ArrayList<>();
-						for (JCheckBox box : statisticsAnalyses){
-							if (box.isSelected()){
-								for (Analysis a : manager.getAvailableAnalysesAsArray()){
-									if (a.toString().equalsIgnoreCase(box.getText())){
-										analyses.add(a);
-									}
-								}
-							}
-						}
-						SwingUtilities.invokeLater(new Runnable() {
-							@Override
-							public void run() {
-								waitingPanel.setVisible(true);
-								waitingPanel.start();
-							}
-						});						
-						manager.startRedirectSystemOut();
-						try{
-							ProjectManager.toConsole("-----------------------------------------------------");
-							ProjectManager.getDbBuilder().computeAlleleFrequencies(analyses, true);
-						}catch(Exception ex){
-							ProjectManager.toConsole(ex);
-						}
-						manager.stopRedirectSystemOut();
-						SwingUtilities.invokeLater(new Runnable() {
-							@Override
-							public void run() {
-								waitingPanel.setVisible(false);
-								waitingPanel.stop();
-							}
-						});
-					}
-				}, "PostImportationPanel.updateAlleleFrequenciesPerPathology").start();
 			}
 		});
 

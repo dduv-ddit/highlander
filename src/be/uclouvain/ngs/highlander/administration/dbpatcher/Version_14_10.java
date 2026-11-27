@@ -23,17 +23,6 @@
 
 package be.uclouvain.ngs.highlander.administration.dbpatcher;
 
-import java.util.HashSet;
-import java.util.Set;
-
-import be.uclouvain.ngs.highlander.database.DBUtils;
-import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.database.DBUtils.VariantKind;
-import be.uclouvain.ngs.highlander.database.DBUtils.VariantNovelty;
-import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
-import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
-
 /**
 * @author Raphael Helaers
 */
@@ -46,6 +35,7 @@ public class Version_14_10 extends Version {
 
 	@Override
 	protected void makeUpdate() throws Exception {
+		/* Not compatible with version 18 new methods
 		updateAndPrint(Schema.HIGHLANDER, "set session group_concat_max_len = 16384");
 		updateAndPrint(Schema.HIGHLANDER, "ALTER TABLE `analyses` CHANGE `variant_caller` `variant_caller` ENUM('GATK', 'MUTECT', 'TORRENT', 'LIFESCOPE', 'OTHER') NOT NULL DEFAULT 'OTHER'");
 		updateAndPrint(Schema.HIGHLANDER, "ALTER TABLE `analyses` ADD COLUMN `ordering` INT NOT NULL DEFAULT 0 COMMENT 'Ordering of the analyses icons in Highlander' AFTER `icon`");
@@ -189,6 +179,7 @@ public class Version_14_10 extends Version {
 		updateAndPrint(Schema.HIGHLANDER, "UPDATE `users_data` SET `value` = REPLACE(`value`,'1000G_','the1000G_')");
 		updateAndPrint(Schema.HIGHLANDER, "UPDATE `users_data` SET `value` = REPLACE(`value`,'blood','germline')");
 		updateAndPrint(Schema.HIGHLANDER, "UPDATE `users_data` SET `value` = REPLACE(`value`,'tissues','somatic')");
+		*/
 	}
 
 }

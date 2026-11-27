@@ -58,8 +58,13 @@ public class UpgradePanel extends ManagerPanel {
 		ProjectManager.getDbPatcher().box.setSelectedIndex(DbPatcher.availableVersions.length-1);
 		centerPanel.add(labelCurrent, new GridBagConstraints(0, 0, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
 		centerPanel.add(ProjectManager.getDbPatcher().labelCurrentVersion, new GridBagConstraints(1, 0, 1, 1, 0.0, 0.0, GridBagConstraints.CENTER, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
-		centerPanel.add(labelUpdate, new GridBagConstraints(0, 1, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
-		centerPanel.add(ProjectManager.getDbPatcher().box, new GridBagConstraints(1, 1, 1, 1, 0.0, 0.0, GridBagConstraints.CENTER, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+		if (!DbPatcher.isVersionUpToDate(DbPatcher.currentVersion, DbPatcher.minUpdatableVersion)) {
+			centerPanel.add(new JLabel("Sorry, your version of Highlander database is too old. Please use an intermediate version of the dbPatcher to update your database to at least version "+DbPatcher.minUpdatableVersion+" before using this version of the dbPatcher."), 
+					new GridBagConstraints(0, 1, 2, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+		}else {
+			centerPanel.add(labelUpdate, new GridBagConstraints(0, 1, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+			centerPanel.add(ProjectManager.getDbPatcher().box, new GridBagConstraints(1, 1, 1, 1, 0.0, 0.0, GridBagConstraints.CENTER, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+		}
 		centerPanel.add(new JPanel(), new GridBagConstraints(2, 0, 0, 2, 1.0, 1.0, GridBagConstraints.CENTER, GridBagConstraints.BOTH, new Insets(0,0,0,0), 0, 0));
 		add(centerPanel, BorderLayout.NORTH);
 
@@ -77,6 +82,9 @@ public class UpgradePanel extends ManagerPanel {
 			}
 		});
 		southPanel.add(updateButton);		
+		if (!DbPatcher.isVersionUpToDate(DbPatcher.currentVersion, DbPatcher.minUpdatableVersion)) {
+			updateButton.setEnabled(false);
+		}
 		add(southPanel, BorderLayout.SOUTH);
 
 	}

@@ -55,16 +55,21 @@ import be.uclouvain.ngs.highlander.UI.misc.WrapLayout;
 import be.uclouvain.ngs.highlander.administration.UI.ManagerPanel;
 import be.uclouvain.ngs.highlander.administration.UI.ProjectManager;
 import be.uclouvain.ngs.highlander.database.DBUtils;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.Field.Annotation;
 import be.uclouvain.ngs.highlander.database.Field.AnnotationType;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 /**
 * @author Raphael Helaers
 */
+
+//TODO APRES DB 18 FONCTIONNELLE - Vérifier tous les transferts d'annotations, maintenant qu'ils ne sont plus tous au niveau des variants/analyses mais potentiellement reference / samples
 
 public class UpdatePanel extends ManagerPanel {
 	
@@ -104,7 +109,7 @@ public class UpdatePanel extends ManagerPanel {
 			@Override
 			public void run() {
 				try{
-					while (!DB.getDataSource(Schema.HIGHLANDER).isClosed()){
+					while (!DB.getDataSource().isClosed()){
 						boolean soft = false; 
 						boolean hard = false; 
 						try (Results res = DB.select(Schema.HIGHLANDER, "SELECT update_soft, update_hard FROM main", false)) {
@@ -256,7 +261,7 @@ public class UpdatePanel extends ManagerPanel {
 						});
 						manager.startRedirectSystemOut();
 						try{
-							ProjectManager.getDbUpdater().updateAnnotations(analyses, annotations, nthreads);
+							ProjectManager.getDbUpdater().updateAnnotationsFromDatasource(analyses, annotations, nthreads);
 						}catch(Exception ex){
 							ProjectManager.toConsole(ex);
 						}
@@ -305,10 +310,10 @@ public class UpdatePanel extends ManagerPanel {
 				new Thread(new Runnable(){
 					@Override
 					public void run(){
-						List<Analysis> analyses = new ArrayList<>();
+						List<AnalysisFull> analyses = new ArrayList<>();
 						for (JCheckBox box : numEvalAnalyses){
 							if (box.isSelected()){
-								for (Analysis a : manager.getAvailableAnalysesAsArray()){
+								for (AnalysisFull a : manager.getAvailableAnalysesAsArray()){
 									if (a.toString().equalsIgnoreCase(box.getText())){
 										analyses.add(a);
 									}
@@ -324,9 +329,9 @@ public class UpdatePanel extends ManagerPanel {
 						});						
 						manager.startRedirectSystemOut();
 						try{
-							for (Analysis analysis : analyses) {
+							for (AnalysisFull analysis : analyses) {
 								ProjectManager.toConsole("-----------------------------------------------------");
-								ProjectManager.toConsole("Rebuilding " + analysis.getTableUserAnnotationsNumEvaluations());
+								ProjectManager.toConsole("Rebuilding " + Table.get(Suffix._user_annotations_num_evaluations, analysis));
 								DBUtils.rebuildUserAnnotationsNumEvaluations(analysis);
 							}
 						}catch(Exception ex){
@@ -423,7 +428,7 @@ public class UpdatePanel extends ManagerPanel {
 						manager.startRedirectSystemOut();
 						try{
 							ProjectManager.toConsole("-----------------------------------------------------");
-							ProjectManager.toConsole("Transfering variant user annotations from " + from.getTableUserAnnotationsVariants() + " to " + to.getTableUserAnnotationsVariants());
+							ProjectManager.toConsole("Transfering variant user annotations from " + Table.get(Suffix._user_annotations_variants, from) + " to " + Table.get(Suffix._user_annotations_variants, to));
 							DBUtils.transferUserAnnotationsVariants(from, to);
 						}catch(Exception ex){
 							ProjectManager.toConsole(ex);
@@ -449,10 +454,10 @@ public class UpdatePanel extends ManagerPanel {
 				new Thread(new Runnable(){
 					@Override
 					public void run(){
-						Analysis from = null;
+						AnalysisFull from = null;
 						for (JCheckBox box : transferAnnotationsFromAnalyses){
 							if (box.isSelected()){
-								for (Analysis a : manager.getAvailableAnalysesAsArray()){
+								for (AnalysisFull a : manager.getAvailableAnalysesAsArray()){
 									if (a.toString().equalsIgnoreCase(box.getText())){
 										from = a;
 										break;
@@ -460,10 +465,10 @@ public class UpdatePanel extends ManagerPanel {
 								}
 							}
 						}
-						Analysis to = null;
+						AnalysisFull to = null;
 						for (JCheckBox box : transferAnnotationsToAnalyses){
 							if (box.isSelected()){
-								for (Analysis a : manager.getAvailableAnalysesAsArray()){
+								for (AnalysisFull a : manager.getAvailableAnalysesAsArray()){
 									if (a.toString().equalsIgnoreCase(box.getText())){
 										to = a;
 										break;
@@ -481,7 +486,7 @@ public class UpdatePanel extends ManagerPanel {
 						manager.startRedirectSystemOut();
 						try{
 							ProjectManager.toConsole("-----------------------------------------------------");
-							ProjectManager.toConsole("Transfering gene user annotations from " + from.getTableUserAnnotationsGenes() + " to " + to.getTableUserAnnotationsGenes());
+							ProjectManager.toConsole("Transfering gene user annotations from " + Table.get(Suffix._user_annotations_genes, from) + " to " + Table.get(Suffix._user_annotations_genes, to));
 							DBUtils.transferUserAnnotationsGenes(from, to);
 						}catch(Exception ex){
 							ProjectManager.toConsole(ex);
@@ -496,64 +501,6 @@ public class UpdatePanel extends ManagerPanel {
 						});
 					}
 				}, "UpdatePanel.transferUserAnnotationsGenes").start();
-			}
-		});
-		
-		JButton launchSamples = new JButton("  Transfer user annotations on samples ");
-		panelLaunch.add(launchSamples);
-		launchSamples.addActionListener(new ActionListener() {
-			@Override
-			public void actionPerformed(ActionEvent e) {
-				new Thread(new Runnable(){
-					@Override
-					public void run(){
-						Analysis from = null;
-						for (JCheckBox box : transferAnnotationsFromAnalyses){
-							if (box.isSelected()){
-								for (Analysis a : manager.getAvailableAnalysesAsArray()){
-									if (a.toString().equalsIgnoreCase(box.getText())){
-										from = a;
-										break;
-									}
-								}
-							}
-						}
-						Analysis to = null;
-						for (JCheckBox box : transferAnnotationsToAnalyses){
-							if (box.isSelected()){
-								for (Analysis a : manager.getAvailableAnalysesAsArray()){
-									if (a.toString().equalsIgnoreCase(box.getText())){
-										to = a;
-										break;
-									}
-								}
-							}
-						}
-						SwingUtilities.invokeLater(new Runnable() {
-							@Override
-							public void run() {
-								waitingPanel.setVisible(true);
-								waitingPanel.start();
-							}
-						});						
-						manager.startRedirectSystemOut();
-						try{
-							ProjectManager.toConsole("-----------------------------------------------------");
-							ProjectManager.toConsole("Transfering sample user annotations from " + from.getTableUserAnnotationsSamples() + " to " + to.getTableUserAnnotationsSamples());
-							DBUtils.transferUserAnnotationsSamples(from, to);
-						}catch(Exception ex){
-							ProjectManager.toConsole(ex);
-						}
-						manager.stopRedirectSystemOut();
-						SwingUtilities.invokeLater(new Runnable() {
-							@Override
-							public void run() {
-								waitingPanel.setVisible(false);
-								waitingPanel.stop();
-							}
-						});
-					}
-				}, "UpdatePanel.transferUserAnnotationsSamples").start();
 			}
 		});
 		
@@ -597,11 +544,18 @@ public class UpdatePanel extends ManagerPanel {
 						manager.startRedirectSystemOut();
 						try{
 							ProjectManager.toConsole("-----------------------------------------------------");
-							ProjectManager.toConsole("Transfering variant user evaluations from " + from.getTableUserAnnotationsVariants() + " to " + to.getTableUserAnnotationsVariants());
-							try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT sample, project_id FROM projects JOIN projects_analyses as fromA USING (project_id) JOIN projects_analyses as toA USING (project_id) WHERE fromA.analysis = '"+from+"' AND toA.analysis = '"+to+"'")){
+							ProjectManager.toConsole("Transfering variant user evaluations from " + Table.get(Suffix._user_annotations_variants, from) + " to " + Table.get(Suffix._user_annotations_variants, to));
+							try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+									"SELECT "
+											+Field.sample+", "
+											+Field.project_id
+											+Table.from(Suffix.projects)
+											+Table.join(Suffix.projects_analyses, "fromA")
+											+Table.join(Suffix.projects_analyses, "toA")
+											+ "WHERE fromA."+Field.analysis+" = '"+from+"' AND toA."+Field.analysis+" = '"+to+"'")){
 								while (res.next()) {
-									ProjectManager.toConsole(res.getString("sample"));
-									DBUtils.transferUserAnnotationsEvaluations(from, to, res.getInt("project_id"), false);									
+									ProjectManager.toConsole(res.getString(Field.sample.getName()));
+									DBUtils.transferUserAnnotationsEvaluations(from, to, res.getInt(Field.project_id.getName()), false);									
 								}
 							}
 							DBUtils.rebuildUserAnnotationsNumEvaluations(to); 

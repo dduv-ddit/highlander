@@ -98,8 +98,10 @@ import be.uclouvain.ngs.highlander.administration.users.User;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
+import be.uclouvain.ngs.highlander.datatype.Reference;
 import ca.odell.glazedlists.EventList;
 import ca.odell.glazedlists.GlazedLists;
 
@@ -362,6 +364,14 @@ public class ProjectManager extends JFrame {
 		}
 	}
 	
+	public Reference[] getAvailableReferencesAsArray() {
+		Set<Reference> references = new TreeSet<Reference>();
+		for (AnalysisFull analysis : availableAnalysis){
+			references.add(analysis.getReference());
+		}
+		return references.toArray(new Reference[0]);
+	}
+	
 	public AnalysisFull[] getAvailableAnalysesAsArray() {
 		return availableAnalysis.toArray(new AnalysisFull[0]);
 	}
@@ -374,7 +384,7 @@ public class ProjectManager extends JFrame {
 		availableAnalysis.add(analysis);
 	}
 	
-	public void removeAvailableAnalysis(Analysis analysis) {
+	public void removeAvailableAnalysis(AnalysisFull analysis) {
 		availableAnalysis.remove(analysis);
 	}
 	
@@ -400,7 +410,7 @@ public class ProjectManager extends JFrame {
 	
 	public String[] listProjects() throws Exception {
 		Set<String> projects = new TreeSet<String>();
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT `run_label` FROM projects")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT `run_label` " + Table.from(Suffix.projects_info))) {
 			while(res.next()){
 				projects.add(res.getString(1));
 			}
@@ -414,7 +424,7 @@ public class ProjectManager extends JFrame {
 		for (Platform p : Platform.values()){
 			availablePlatforms.add(p.toString());
 		}
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT DISTINCT(`platform`) as avp FROM `projects` WHERE platform IS NOT NULL ORDER BY avp")) {			
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT DISTINCT(`platform`) as avp "+Table.from(Suffix.projects_info)+" WHERE platform IS NOT NULL ORDER BY avp")) {			
 			while (res.next()){
 				availablePlatforms.add(res.getString(1));
 			}
@@ -428,7 +438,7 @@ public class ProjectManager extends JFrame {
 
 	public String[] listOursourcing() {
 		Set<String> outsourcing = new TreeSet<String>();
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT DISTINCT(outsourcing) FROM projects WHERE outsourcing IS NOT NULL")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT DISTINCT(outsourcing) " + Table.from(Suffix.projects_info) + " WHERE outsourcing IS NOT NULL")) {
 			while(res.next()){
 				outsourcing.add(res.getString(1));
 			}
@@ -449,7 +459,7 @@ public class ProjectManager extends JFrame {
 		kits.add("SeqCap3");
 		kits.add("TargetSeq");
 		kits.add("AmpliSeq");
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT DISTINCT(kit) FROM projects WHERE kit IS NOT NULL")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT DISTINCT(kit) " + Table.from(Suffix.projects_info) + " WHERE kit IS NOT NULL")) {
 			while(res.next()){
 				kits.add(res.getString(1));
 			}
@@ -463,7 +473,7 @@ public class ProjectManager extends JFrame {
 
 	public String[] listPathologies() {
 		Set<String> pathologies = new TreeSet<String>();
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * FROM pathologies")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * " + Table.from(Suffix.pathologies))) {
 			while(res.next()){
 				pathologies.add(res.getString("pathology"));
 			}
@@ -476,7 +486,7 @@ public class ProjectManager extends JFrame {
 
 	public String[] listPopulations() {
 		Set<String> populations = new TreeSet<String>();
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * FROM populations")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * " + Table.from(Suffix.populations))) {
 			while(res.next()){
 				populations.add(res.getString("population"));
 			}
@@ -497,14 +507,14 @@ public class ProjectManager extends JFrame {
 		targets.add("Mendeliome");
 		targets.add("RNAseq");
 		targets.add("CHIPseq");
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT sequencing_target FROM analyses WHERE sequencing_target IS NOT NULL")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT sequencing_target " + Table.from(Suffix.analyses) + " WHERE sequencing_target IS NOT NULL")) {
 			while (res.next()){
 				targets.add(res.getString("sequencing_target"));
 			}
 		}catch(Exception ex){
 			Tools.exception(ex);
 		}
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT sequencing_target FROM projects WHERE sequencing_target IS NOT NULL")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT sequencing_target " + Table.from(Suffix.projects_info) + " WHERE sequencing_target IS NOT NULL")) {
 			while (res.next()){
 				targets.add(res.getString("sequencing_target"));
 			}
@@ -517,7 +527,7 @@ public class ProjectManager extends JFrame {
 
 	public String[] listAnnotationSources() {
 		Set<String> sources = new TreeSet<String>();
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT DISTINCT(`source`) FROM `fields` WHERE `source` IS NOT NULL")) {
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT DISTINCT(`source`) " + Table.from(Suffix.fields) + " WHERE `source` IS NOT NULL")) {
 			while(res.next()){
 				sources.add(res.getString(1));
 			}

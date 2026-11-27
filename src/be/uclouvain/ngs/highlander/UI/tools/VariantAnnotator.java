@@ -74,8 +74,8 @@ import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.misc.JTabbedPaneCloseButton;
 import be.uclouvain.ngs.highlander.UI.misc.SearchField;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
@@ -87,7 +87,7 @@ import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.AnnotatedVariant;
 import be.uclouvain.ngs.highlander.datatype.Gene;
 import be.uclouvain.ngs.highlander.datatype.Variant;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
 
 /**
 * @author Raphael Helaers
@@ -219,6 +219,9 @@ public class VariantAnnotator extends JFrame {
 		}
 	}
 	
+	//TODO 18 - à revoir complètement
+	//Sortir le variant s'il existe dans la table d'annotations statiques de la référence
+	//Sinon faire l'annotation à la volée sur le serveur et l'insérer dans la table d'annotations statiques
 	private void annotateVariant(AnalysisFull analysis, String chr, int pos, String alt) {
 		List<AnnotatedVariant> list = new ArrayList<>();
 		SwingUtilities.invokeLater(new Runnable() {
@@ -265,7 +268,7 @@ public class VariantAnnotator extends JFrame {
 						vg.setSNPEffect(gene, true);
 					}
 					vg.setDBNSFP(true, true, true, true);
-					vg.setConsensusPrediction(gene);
+					vg.setConsensusPrediction();
 				}
 				list.add(vg);
 			}
@@ -398,18 +401,13 @@ public class VariantAnnotator extends JFrame {
 											if (model.getValueAt(i, c) != null){
 												Field field = (c == 0) ? new Field("field") : model.getRowField(i);
 												Highlander.getCellRenderer().formatXlsCell(model.getValueAt(i, c), field, SwingConstants.LEFT, sheet, cell, i);
-												if (field.getFieldClass() == OffsetDateTime.class){
-													cell.setCellValue(((OffsetDateTime)model.getValueAt(i, c)).toLocalDateTime());
-												}else if (field.getFieldClass() == Integer.class){
-													cell.setCellValue(Integer.parseInt(model.getValueAt(i, c).toString()));
-												}else if (field.getFieldClass() == Long.class){
-													cell.setCellValue(Long.parseLong(model.getValueAt(i, c).toString()));
-												}else if (field.getFieldClass() == Double.class){
-													cell.setCellValue(Double.parseDouble(model.getValueAt(i, c).toString()));
-												}else if (field.getFieldClass() == Boolean.class){
-													cell.setCellValue(Boolean.parseBoolean(model.getValueAt(i, c).toString()));
-												}else {
-													cell.setCellValue(StringUtils.left(model.getValueAt(i, c).toString(), 32765)); //The maximum length of cell contents (text) is 32767 characters
+												switch (field.getFieldClass()) {
+												case Class<?> x when x == OffsetDateTime.class -> cell.setCellValue(((OffsetDateTime)model.getValueAt(i, c)).toLocalDateTime());
+												case Class<?> x when x == Integer.class -> cell.setCellValue(Integer.parseInt(model.getValueAt(i, c).toString()));
+												case Class<?> x when x == Long.class -> cell.setCellValue(Long.parseLong(model.getValueAt(i, c).toString()));
+												case Class<?> x when x == Double.class -> cell.setCellValue(Double.parseDouble(model.getValueAt(i, c).toString()));
+												case Class<?> x when x == Boolean.class -> cell.setCellValue(Boolean.parseBoolean(model.getValueAt(i, c).toString()));
+												default -> cell.setCellValue(StringUtils.left(model.getValueAt(i, c).toString(), 32765)); //The maximum length of cell contents (text) is 32767 characters
 												}
 											}
 										}

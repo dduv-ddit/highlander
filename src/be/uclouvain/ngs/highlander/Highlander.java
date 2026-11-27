@@ -101,7 +101,7 @@ import be.uclouvain.ngs.highlander.datatype.filter.Filter;
 public class Highlander extends JFrame {
 
 	static final public String version = "18";
-	static final public String databaseRequiredVersion = "17.13"; //TODO change to 18
+	static final public String databaseRequiredVersion = "18";
 
 	private static Parameters parameters;
 	private static User user = null;
@@ -229,8 +229,8 @@ public class Highlander extends JFrame {
 		((BasicSplitPaneUI)splitpanel_main.getUI()).getDivider().addMouseListener(new MouseListener() {
 			@Override
 			public void mouseReleased(MouseEvent e) {
-				if (!variantsTable.getSelectedVariantsId().isEmpty()){
-					detailsPanel.setSelection(variantsTable.getSelectedVariantsId().get(0),variantsTable);
+				if (!variantsTable.getSelectedVariantsIds().isEmpty()){
+					detailsPanel.setSelection(variantsTable.getSelectedVariantsIds().get(0),variantsTable);
 				}
 			}
 			@Override
@@ -386,11 +386,11 @@ public class Highlander extends JFrame {
 		return analyses;
 	}
 
-	public static AnalysisFull getAnalysis(String name){
+	public static AnalysisFull getAnalysis(String name) throws Exception {
 		for (AnalysisFull a : analyses) {
 			if (a.toString().equals(name)) return a;
 		}
-		return null;
+		throw new Exception("Analysis '"+name+"' not found in cache");
 	}
 
 	public static void setCurrentAnalysis(AnalysisFull analysis){

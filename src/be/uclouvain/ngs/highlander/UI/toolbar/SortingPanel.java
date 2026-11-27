@@ -37,6 +37,7 @@ import java.awt.Point;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
+import java.awt.dnd.DnDConstants;
 import java.awt.dnd.DropTarget;
 import java.awt.dnd.DropTargetDragEvent;
 import java.awt.dnd.DropTargetDropEvent;
@@ -195,6 +196,8 @@ public class SortingPanel extends JPanel implements DropTargetListener {
 	@Override
 	public void drop(DropTargetDropEvent dtde) {
 		try {
+			dtde.acceptDrop(DnDConstants.ACTION_MOVE);
+			
 			//get the Point where the drop occurred
 			Point loc = dtde.getLocation(); 
 
@@ -225,19 +228,14 @@ public class SortingPanel extends JPanel implements DropTargetListener {
 		//tests for a valid SortingItem DataFlavor
 		@Override
 		public boolean canImport(JComponent c, DataFlavor[] f){
-			DataFlavor temp = new DataFlavor(SortingCriterion.class, "SortingItem");
-			for(DataFlavor d:f){
-				if(d.equals(temp))
-					return true;
-
-			}
+			for(DataFlavor d : f) if(d.equals(SortingCriterion.FLAVOR)) return true;
 			return false;
 		}
 
 		//add the data into the JTable
 		public boolean importData(JComponent comp, Transferable t, Point p){
 			try {
-				SortingCriterion tempItem = (SortingCriterion)t.getTransferData(new DataFlavor(SortingCriterion.class, "SortingItem"));
+				SortingCriterion tempItem = (SortingCriterion)t.getTransferData(SortingCriterion.FLAVOR);
 				int oldPos;
 				for (oldPos = 0 ; oldPos < sortingCriteria.getComponentCount() ; oldPos++){
 					SortingCriterion si = (SortingCriterion)(sortingCriteria.getComponent(oldPos));

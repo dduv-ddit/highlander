@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Tools;
@@ -45,9 +46,12 @@ import be.uclouvain.ngs.highlander.UI.dialog.CreateMagicFilter;
 import be.uclouvain.ngs.highlander.UI.toolbar.FilteringPanel;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 public class CommonGeneVariants extends MagicFilter {
 
@@ -262,14 +266,6 @@ public class CommonGeneVariants extends MagicFilter {
 
 	@Override
 	public boolean checkFieldCompatibility(Analysis analysis){
-		if (!Field.variant_sample_id.hasAnalysis(analysis)) return false;
-		if (!Field.chr.hasAnalysis(analysis)) return false;
-		if (!Field.pos.hasAnalysis(analysis)) return false;
-		if (!Field.length.hasAnalysis(analysis)) return false;
-		if (!Field.reference.hasAnalysis(analysis)) return false;
-		if (!Field.alternative.hasAnalysis(analysis)) return false;
-		if (!Field.gene_symbol.hasAnalysis(analysis)) return false;
-		if (!Field.sample.hasAnalysis(analysis)) return false;
 		if (preFiltering != null && !preFiltering.checkFieldCompatibility(analysis)) return false;
 		return true;
 	}
@@ -302,49 +298,36 @@ public class CommonGeneVariants extends MagicFilter {
 	}
 
 	@Override
-	public Map<Integer,String> getResultIds(Set<String> autoSamples) throws Exception {
+	public Set<VariantIds> getResultIds(Set<String> autoSamples) throws Exception {
 		nVariants = -1;
 		if (samples.isEmpty()) {
 			nVariants = 0;
-			return new HashMap<Integer, String>();
+			return new HashSet<VariantIds>();
 		}
 
 		Highlander.waitingPanel.start(true);
-		Analysis analysis = Highlander.getCurrentAnalysis();
+		AnalysisFull analysis = Highlander.getCurrentAnalysis();
 
 		Highlander.waitingPanel.setProgressString("Magic filter '" + getFilterType().getName() +"' [1/4]", true);
-		Set<Integer> idsPreFilter = new HashSet<Integer>();
+		Set<VariantIds> idsPreFilter = preFiltering.getResultIds(getAllSamples());
 		if (preFiltering != null){
-			idsPreFilter = preFiltering.getResultIds(getAllSamples()).keySet();
 			if (idsPreFilter.isEmpty()){
 				Highlander.waitingPanel.setProgressDone();
 				Highlander.waitingPanel.stop();
 				nVariants = 0;
-				return new HashMap<Integer, String>();
+				return new HashSet<VariantIds>();
 			}
 		}
 
 		Highlander.waitingPanel.setProgressString("Magic filter '" + getFilterType().getName() +"' [2/4]", true);
-		Map<String, Map<String,Map<Integer,String>>> map = new HashMap<String, Map<String,Map<Integer,String>>>();
+		Map<Integer, Map<Integer,Set<VariantIds>>> map = new HashMap<Integer, Map<Integer,Set<VariantIds>>>();
 		StringBuilder query = new StringBuilder();
 		query.append(
-				"SELECT "
-						+ Field.variant_sample_id.getQuerySelectName(analysis, false)
-						+ ", " + Field.chr.getQuerySelectName(analysis, false)
-						+ ", " + Field.pos.getQuerySelectName(analysis, false)
-						+ ", " + Field.length.getQuerySelectName(analysis, false)
-						+ ", " + Field.reference.getQuerySelectName(analysis, false)
-						+ ", " + Field.alternative.getQuerySelectName(analysis, false)
-						+ ", " + Field.gene_symbol.getQuerySelectName(analysis, false)
-						+ ", " + Field.sample.getQuerySelectName(analysis, false)
-						+ " FROM " + analysis.getFromSampleAnnotations()
-						+ analysis.getJoinStaticAnnotations()
-						+ analysis.getJoinProjects()
-						+ analysis.getJoinGeneAnnotations()
-						+ "WHERE "
-						+ Field.sample.getQueryWhereName(analysis, false) + " IN ("+HighlanderDatabase.makeSqlList(samples, String.class)+")");
-		if (!idsPreFilter.isEmpty()) 
-				query.append(" AND "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" IN ("+HighlanderDatabase.makeSqlList(idsPreFilter, Integer.class)+")");
+				Table.selectFrom(Stream.of(Field.variant_gene_project_id, Field.variant_gene_id, Field.variant_project_id, Field.variant_id, Field.gene_id, Field.project_id), Stream.of(Field.sample), analysis)
+				+ "WHERE " + Field.sample.getQueryWhereName(analysis, false) + " IN ("+HighlanderDatabase.makeSqlList(samples, String.class)+")");
+		if (preFiltering != null){
+			query.append(" AND "+ HighlanderDatabase.makeVariantIdsWhereClause(analysis, false, idsPreFilter));
+		}
 
 		Tools.print("Submitting query to the database ("+getFilterType().getName()+" filter): ");
 		System.out.println(query.toString());
@@ -355,63 +338,69 @@ public class CommonGeneVariants extends MagicFilter {
 			if (count != -1) Highlander.waitingPanel.setProgressMaximum(count);
 			while (res.next()){
 				Highlander.waitingPanel.setProgressValue(progress++);
-				String gene = res.getString(Field.gene_symbol.getName());
-				String sample = res.getString(Field.sample.getName()).toUpperCase();
-				int id = res.getInt(Field.variant_sample_id.getName());
-				String uniqueVariant = res.getString(Field.chr.getName()) + "-" + res.getInt(Field.pos.getName()) + "-" + res.getInt(Field.length.getName()) + "-" + res.getString(Field.reference.getName()) + "-" + res.getString(Field.alternative.getName());
-				if (!map.containsKey(gene)){
-					map.put(gene, new HashMap<String, Map<Integer,String>>());
+				int gene_id = res.getInt(Field.gene_id.getName());
+				int project_id = res.getInt(Field.project_id.getName());
+				if (!map.containsKey(gene_id)){
+					map.put(gene_id, new HashMap<Integer, Set<VariantIds>>());
 				}
-				Map<String, Map<Integer,String>> genemap = map.get(gene);
-				if (!genemap.containsKey(sample)){
-					genemap.put(sample, new HashMap<Integer,String>());
+				Map<Integer, Set<VariantIds>> genemap = map.get(gene_id);
+				if (!genemap.containsKey(project_id)){
+					genemap.put(project_id, new HashSet<VariantIds>());
 				}
-				genemap.get(sample).put(id, uniqueVariant);
+				genemap.get(project_id).add(new VariantIds(
+						res.getLong(Field.variant_gene_project_id.getName(), -1),
+						res.getLong(Field.variant_gene_id.getName()),
+						res.getLong(Field.variant_project_id.getName()),
+						res.getLong(Field.variant_id.getName()),
+						res.getInt(Field.gene_id.getName()),
+						res.getInt(Field.project_id.getName())
+				));
 			}
 		}
-
+		Tools.print("Query results retreived");
+		
 		Highlander.waitingPanel.setProgressString("Magic filter '" + getFilterType().getName() +"' [4/4]", false);
 		Highlander.waitingPanel.setProgressMaximum(map.size());
 		progress = 0;
-		Map<Integer,String> ids = new HashMap<Integer, String>();
+		Set<VariantIds> ids = new HashSet<>();
 		if (minCommon == -1) minCommon = samples.size();
-		for (Map<String, Map<Integer,String>> genemap : map.values()){
+		for (Map<Integer, Set<VariantIds>> genemap : map.values()){
 			Highlander.waitingPanel.setProgressValue(progress++);				
 			if (genemap.size() >= minCommon){
 				switch(numVariantsThreshold){
 				case AT_LEAST:
 					int minSize = Integer.MAX_VALUE;
-					for (Map<Integer,String> list : genemap.values()){
+					for (Set<VariantIds> list : genemap.values()){
 						if (list.size() < minSize) minSize = list.size();
 					}
 					if (minSize >= minMaxVariants){
-						for (Map<Integer,String> list : genemap.values()){
-							ids.putAll(list);
+						for (Set<VariantIds> list : genemap.values()){
+							ids.addAll(list);
 						}
 					}
 					break;
 				case AT_MOST:
 					int maxSize = 0;
-					for (Map<Integer,String> list : genemap.values()){
+					for (Set<VariantIds> list : genemap.values()){
 						if (list.size() > maxSize) maxSize = list.size();
 					}
 					if (maxSize <= minMaxVariants){
-						for (Map<Integer,String> list : genemap.values()){
-							ids.putAll(list);
+						for (Set<VariantIds> list : genemap.values()){
+							ids.addAll(list);
 						}
 					}					
 					break;
 				case EXACTLY:
 					int listSize = genemap.values().iterator().next().size();
-					for (Map<Integer,String> list : genemap.values()){
+					for (Set<VariantIds> list : genemap.values()){
 						if (list.size() != listSize) {
 							listSize = -1;
 							break;
 						}
 					}
 					if (listSize == minMaxVariants){
-						for (Map<Integer,String> list : genemap.values()){
-							ids.putAll(list);
+						for (Set<VariantIds> list : genemap.values()){
+							ids.addAll(list);
 						}
 					}
 					break;

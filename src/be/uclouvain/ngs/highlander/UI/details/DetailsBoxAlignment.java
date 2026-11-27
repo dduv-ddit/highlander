@@ -35,7 +35,7 @@ import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -47,15 +47,17 @@ import javax.swing.JToggleButton;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.misc.AlignmentPanel;
-import be.uclouvain.ngs.highlander.UI.misc.WrapLayout;
 import be.uclouvain.ngs.highlander.UI.misc.AlignmentPanel.ColorBy;
+import be.uclouvain.ngs.highlander.UI.misc.WrapLayout;
 import be.uclouvain.ngs.highlander.UI.tools.BamViewer;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Interval;
 import be.uclouvain.ngs.highlander.datatype.Variant;
@@ -80,8 +82,8 @@ public class DetailsBoxAlignment extends DetailsBox {
 
 	protected AlignmentPanel alignment;
 
-	public DetailsBoxAlignment(int variantId, DetailsPanel mainPanel){
-		this.variantSampleId = variantId;
+	public DetailsBoxAlignment(VariantIds variantId, DetailsPanel mainPanel){
+		this.variantIds = variantId;
 		this.mainPanel = mainPanel;
 		boolean visible = mainPanel.isBoxVisible(getTitle());						
 		initCommonUI(visible);
@@ -116,17 +118,15 @@ public class DetailsBoxAlignment extends DetailsBox {
 			AnalysisFull analysis = Highlander.getCurrentAnalysis();
 			String sample = "";
 			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT sample "
-					+ "FROM " +	analysis.getFromSampleAnnotations()
-					+ analysis.getJoinProjects()
-					+	"WHERE variant_sample_id = " + variantSampleId
+					Table.selectFrom(Stream.of(Field.sample), Stream.of(Field.project_id), analysis)
+					+	"WHERE " + Field.project_id + " = " + variantIds.project_id()
 					)) {
 				if (res.next()){
-					sample = res.getString("sample");
+					sample = res.getString(Field.sample.getName());
 				}
 			}
 			if (sample.length() > 0){
-				Variant variant = new Variant(variantSampleId);
+				Variant variant = new Variant(variantIds.variant_id(), Field.variant_id, analysis);
 				Interval interval = new Interval(analysis.getReference(), variant.getChromosome(), variant.getAlternativePosition()+offset-window, variant.getAlternativePosition()+offset+window);
 				alignment = BamViewer.getAlignmentPanel(analysis, sample, interval, variant, softClipped, squished, frameShift, colorBy, true, mainPanel.getWidth(), bar);
 				alignment.setBackground(Color.WHITE);

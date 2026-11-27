@@ -29,15 +29,15 @@
 
 package be.uclouvain.ngs.highlander.administration;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
 import java.io.FileWriter;
-
 import java.sql.SQLException;
-import java.sql.Statement;
-import java.sql.Connection;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -45,28 +45,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import org.apache.commons.io.FileUtils;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Parameters;
 import be.uclouvain.ngs.highlander.Tools;
-import be.uclouvain.ngs.highlander.database.DBUtils;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.Field.Annotation;
 import be.uclouvain.ngs.highlander.database.Field.AnnotationType;
+import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.AnnotationCategory;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull.VariantCaller;
 import be.uclouvain.ngs.highlander.datatype.AnnotatedVariant;
-import be.uclouvain.ngs.highlander.datatype.Gene;
 import be.uclouvain.ngs.highlander.datatype.Reference;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
 
 public class DbUpdater {
 
@@ -75,11 +74,15 @@ public class DbUpdater {
 	public enum ToolArgument {
 		analysis("A", "analysis", "analysis program(s), corresponding to a database table prefix (e.g. exomes_haplotype_caller or exomes_lifescope). "
 				+ "You can give several analyses using + (e.g. gatk+lifescope) or all existing analyses using 'ALL'"), 
+		genome("G", "reference", "reference genome (must exist in Highlander references)"),
+		caller("C", "caller", "variant caller to choose from " + Arrays.toString(VariantCaller.values())), 
 		source("S", "datasource", "datasource to choose from " + Annotation.getAnnotations(AnnotationType.STATIC)), 
 		repository("r", "directory", "path to the bam repository. Each analysis should have it's own subdirectory named exactly as the analysis (default is /data/highlander/bam/)"), 
 		report("R", null, "only display a report with the differences with current database (for specerrors). Without this option, make update in the database"), 
+		vcf("h", "file", "path of a VCF file"), 
 		threads("n", "number", "number of thread to use for paralellization"), 
 		bool("b", "boolean", "set the tool value to 0 or 1"), 
+		verbose("v", null, "tool shows all warnings"),
 		config("c", "filename", "give config file to use as parameter"), 
 		;
 		private String shortArg;
@@ -119,7 +122,26 @@ public class DbUpdater {
 				new boolean[] {true, },
 				new String[] {null, },
 				true),
-		annotations("Update all variant annotations relative to given datasource in the give analysis table",
+		annotations("Update static annotations from the given reference using a VCF annotated by VEP",
+				new ToolArgument[] {ToolArgument.genome, ToolArgument.vcf, ToolArgument.caller, ToolArgument.verbose, },
+				new String[]{
+						"the reference genome",
+						"the path of the VCF file",
+						"the variant caller",
+						"show all warning for annotations (when VEP, Ensembl or dbNSFP don't find a transcript or position)",
+				},
+				new boolean[] {true, true, true, false, },
+				new String[] {null, null, null, "0", },
+				true),
+		pruneunannotatedvariantgenes("Remove unannotated variant-gene pairs",
+				new ToolArgument[] {ToolArgument.genome, },
+				new String[]{
+						"the reference genome",
+				},
+				new boolean[] {true, },
+				new String[] {null, },
+				true),
+		datasource("Update all variant annotations relative to given datasource in the give analysis table",
 				new ToolArgument[] {ToolArgument.analysis, ToolArgument.source, ToolArgument.threads, },
 				new String[]{
 						"the analysis program (e.g. exomes_haplotype_caller)",
@@ -152,14 +174,6 @@ public class DbUpdater {
 				new String[]{	},
 				new boolean[] { },
 				new String[] { },
-				true),
-		pop1000g("[beta] Update 1000g table to set population instead of pathology",
-				new ToolArgument[] {ToolArgument.analysis, },
-				new String[]{
-						"the analysis program (e.g. genomes_1000g)",
-				},
-				new boolean[] {true, },
-				new String[] {null, },
 				true),
 		;
 		
@@ -295,54 +309,104 @@ public class DbUpdater {
 		}
 	}	
 
-	//TODO 1000G - revoir avec population plutot que pathology et nouvelles tables de jointure
-	public void update1000g(List<? extends Analysis> analyses) throws Exception {
-		for (Analysis analysis : analyses){
-			Map<String,Set<String>> pathoHasSample = new HashMap<String, Set<String>>();
-			try (Results res = DB.select(Schema.HIGHLANDER, "SELECT sample, pathology FROM projects")) {
-				while (res.next()){
-					String sample = res.getString("sample");
-					String pathology = res.getString("pathology");
-					if (!pathoHasSample.containsKey(pathology)){
-						pathoHasSample.put(pathology, new HashSet<String>());
-					}
-					pathoHasSample.get(pathology).add(sample);
-				}
+	public void updateAnnotationsFromVCF(Reference reference, String vcf, VariantCaller caller, boolean verbose) throws Exception {
+		DateFormat df = new SimpleDateFormat("yyyy-MM-dd - HH_mm_ss");
+		DateFormat df2 = new SimpleDateFormat("yyyy-MM-dd_HH_mm_ss");
+		File input = new File(vcf);
+		String run_path = input.getParentFile().getCanonicalPath();
+		String name = input.getName().replaceAll("\\.vcf$", "").replaceAll("\\.gz$", "");
+		File insertFile = DbBuilder.createTempInsertionFile(name+df2.format(System.currentTimeMillis())+".sql");
+		File notImportedFile = new File(run_path + "/" + name + ".not_imported_in_highlander.vcf");
+		AnnotationCategory category = (caller == VariantCaller.SV) ? AnnotationCategory.CUSTOM_REFERENCE : AnnotationCategory.STATIC;
+		try (FileWriter writer = new FileWriter(insertFile) ; FileWriter writerNotImported = new FileWriter(notImportedFile)){
+			switch(caller) {
+			case SV:
+				parseAnnotSV(input, writer, writerNotImported, reference, category, verbose);
+				break;
+			case MUTECT:
+			case GATK:
+			case LIFESCOPE:
+			case TORRENT:
+			case OTHER:
+			default :
+				parseVCF(input, writer, writerNotImported, reference, category, verbose);
 			}
+		}
+		
+		System.out.println("------------------ seconds taken per annotation category -----------------------------");
+		for (Annotation a : Annotation.values()) {
+			System.out.println(a + "\t" + Tools.longToString(AnnotatedVariant.time.get(a) / 1000));
+		}
+		System.out.println("--------------------------------------------------------------------------------------");
+
+		System.out.println(name + " - " + df.format(System.currentTimeMillis()) + " - Importing variants in the database");
+		try {
 			setHardUpdate(true);
-			List<String> columns = new ArrayList<String>();
-			try (Results res = DB.select(Schema.HIGHLANDER, "DESCRIBE " + analysis)) {
-				while (res.next()){
-					columns.add(DB.getDescribeColumnName(Schema.HIGHLANDER, res));
-				}
-			}
-			StringBuilder query = new StringBuilder();
-			query.append("INSERT OVERWRITE table "+analysis+" SELECT ");
-			for (int i = 0 ; i < columns.size() ; i++){
-				if (columns.get(i).equalsIgnoreCase("pathology")) {
-					query.append("CASE ");
-					for (String pathology : pathoHasSample.keySet()){
-						query.append("WHEN sample IN ("+HighlanderDatabase.makeSqlList(pathoHasSample.get(pathology), String.class)+") THEN '"+pathology+"' ");
-					}
-					query.append("ELSE `"+columns.get(i)+"` END AS `"+columns.get(i)+"`, ");					
-				}else if (columns.get(i).equalsIgnoreCase("outsourcing")){
-					query.append("CASE ");
-					query.append("WHEN platform = 'HISEQ_2000' THEN '1000G' ");
-					query.append("ELSE `"+columns.get(i)+"` END AS `"+columns.get(i)+"`, ");					
-				}else{
-					query.append("`"+columns.get(i) + "`, ");
-				}
-			}
-			query.deleteCharAt(query.length()-1);
-			query.deleteCharAt(query.length()-1);
-			query.append(" FROM "+analysis);
-			DB.update(Schema.HIGHLANDER, query.toString());
+			DB.insertAnnotations(name, reference, category, insertFile);
+		}finally {
 			setHardUpdate(false);
 		}
-		System.out.println("done");
+		insertFile.delete();
+
+		System.out.println(name + " - Importation done");
+
+	}
+	
+	private void parseVCF(File input, FileWriter writer, FileWriter writerNotImported, Reference reference, AnnotationCategory category, boolean verbose) throws Exception {
+		DateFormat df = new SimpleDateFormat("yyyy-MM-dd - HH_mm_ss");
+		System.out.println(input.getName() + " - " + df.format(System.currentTimeMillis()) + " - Parsing and annotating VCF file");
+		AnnotatedVariant baseVariant = new AnnotatedVariant(reference, category);
+		int counter = 0;
+		try (FileReader fr = new FileReader(input)){
+			try (BufferedReader br = new BufferedReader(fr)){
+				String line;
+				int lineCount = 0;
+				String[] header = null;
+				String[] csqHeader = null;
+				while ((line = br.readLine()) != null){
+					lineCount++;
+					if (line.startsWith("##INFO=<ID=CSQ")){
+						csqHeader = line.substring(line.indexOf("Format:")+8, line.length()-2).split("\\|");
+					}
+					if (line.startsWith("#") && !line.startsWith("##")){
+						header = line.split("\t");
+					}
+					if (!line.startsWith("#")){
+						try{
+							if (header == null) throw new Exception("VCF header columns were not found, need a line starting with ONE # followed by all headers");
+							if (csqHeader == null) throw new Exception("VCF CSQ header was not found, need a line starting with ##INFO=<ID=CSQ ... Format: ...>");
+							for (AnnotatedVariant annotatedVariant : new AnnotatedVariant(baseVariant).setAllAnnotations(header, csqHeader, line.split("\t"), null, !verbose)){
+								if (annotatedVariant.exist()){
+									counter++;
+									writer.write(annotatedVariant.getInsertionString(DB.getDataSource().getDBMS()));											
+									if (counter % 5000 == 0) System.out.println(input.getName() + " - " + df.format(System.currentTimeMillis()) + " - " + counter + " variants annotated ..."); 												
+								}else {
+									writerNotImported.write(line + "\n");
+								}
+							}
+						}catch (Exception ex){
+							writerNotImported.write(line + "\n");
+							System.err.println("WARNING -- Problem with line " + lineCount + " of " + input);
+							System.err.println(line);
+							Tools.exception(ex);
+						}
+					}
+				}
+			}
+		}
+	}
+	
+	private void parseAnnotSV(File input, FileWriter writer, FileWriter writerNotImported, Reference reference, AnnotationCategory category, boolean verbose) throws Exception {
+		//TODO
+	}
+	
+	public void pruneUnannotatedVariantGenes(Reference reference) throws Exception {
+		reference.pruneUnannotatedVariantGenes();
 	}
 
-	public void updateAnnotations(List<? extends AnalysisFull> analyses, Set<Annotation> annotations, int nthreads) throws Exception {
+	//TODO update -  Correct using new tables or delete because useless now
+	public void updateAnnotationsFromDatasource(List<? extends AnalysisFull> analyses, Set<Annotation> annotations, int nthreads) throws Exception {
+		/*
 		DateFormat df = new SimpleDateFormat("yyyy-MM-dd - HH_mm_ss");
 		Map<AnalysisFull, Set<Annotation>> map = new HashMap<>();
 		for (AnalysisFull analysis : analyses){
@@ -396,6 +460,7 @@ public class DbUpdater {
 		setHardUpdate(false);
 		executor.shutdown();
 		executor.awaitTermination(100, TimeUnit.DAYS);
+		*/
 	}
 	
 	/**
@@ -407,7 +472,9 @@ public class DbUpdater {
 	 * @param nthreads
 	 * @throws Exception
 	 */
+	//TODO update -  Correct using new tables or delete because useless now
 	public void updateSpliceSiteConsensus(List<? extends AnalysisFull> analyses, Set<Annotation> annotations, int nthreads) throws Exception {
+		/*
 		DateFormat df = new SimpleDateFormat("yyyy-MM-dd - HH_mm_ss");
 		Map<AnalysisFull, Set<Annotation>> map = new HashMap<>();
 		for (AnalysisFull analysis : analyses){
@@ -462,9 +529,12 @@ public class DbUpdater {
 		setHardUpdate(false);
 		executor.shutdown();
 		executor.awaitTermination(100, TimeUnit.DAYS);
+		*/
 	}
 
+	//TODO update -  Correct using new tables or delete because useless now
 	private class AnnotationUpdater implements Runnable {
+		
 		private final AnalysisFull analysis;
 		private List<Integer> ids;
 		private final Set<Annotation> annotations;
@@ -477,6 +547,7 @@ public class DbUpdater {
 
 		@Override
 		public void run(){
+			/*
 			try{
 				DateFormat df = new SimpleDateFormat("yyyy-MM-dd - HH_mm_ss");
 				try (Connection con = DB.getConnection(null, Schema.HIGHLANDER)){
@@ -504,8 +575,8 @@ public class DbUpdater {
 								case CONSENSUS:
 									annotatedVariant.setConsensusPrediction(new Gene(analysis.getReference(), annotatedVariant.getValue(Field.chr).toString(), annotatedVariant.getValue(Field.gene_symbol).toString(), 
 											((annotatedVariant.getValue(Field.gene_ensembl) != null) ? annotatedVariant.getValue(Field.gene_ensembl).toString() : null), 
-											((annotatedVariant.getValue(Field.transcript_ensembl) != null) ? annotatedVariant.getValue(Field.transcript_ensembl).toString() : null), 
-											((annotatedVariant.getValue(Field.transcript_refseq_mrna) != null) ? annotatedVariant.getValue(Field.transcript_refseq_mrna).toString() : null), 
+											((annotatedVariant.getValue(Field.feature_id) != null) ? annotatedVariant.getValue(Field.feature_id).toString() : null), 
+											((annotatedVariant.getValue(Field.mane_select) != null) ? annotatedVariant.getValue(Field.mane_select).toString() : null), 
 											((annotatedVariant.getValue(Field.biotype) != null) ? annotatedVariant.getValue(Field.biotype).toString() : null)
 											));
 									break;
@@ -516,8 +587,8 @@ public class DbUpdater {
 								if (annotation == Annotation.DBNSFP) {
 									annotatedVariant.setConsensusPrediction(new Gene(analysis.getReference(), annotatedVariant.getValue(Field.chr).toString(), annotatedVariant.getValue(Field.gene_symbol).toString(), 
 											((annotatedVariant.getValue(Field.gene_ensembl) != null) ? annotatedVariant.getValue(Field.gene_ensembl).toString() : null), 
-											((annotatedVariant.getValue(Field.transcript_ensembl) != null) ? annotatedVariant.getValue(Field.transcript_ensembl).toString() : null), 
-											((annotatedVariant.getValue(Field.transcript_refseq_mrna) != null) ? annotatedVariant.getValue(Field.transcript_refseq_mrna).toString() : null), 
+											((annotatedVariant.getValue(Field.feature_id) != null) ? annotatedVariant.getValue(Field.feature_id).toString() : null), 
+											((annotatedVariant.getValue(Field.mane_select) != null) ? annotatedVariant.getValue(Field.mane_select).toString() : null), 
 											((annotatedVariant.getValue(Field.biotype) != null) ? annotatedVariant.getValue(Field.biotype).toString() : null)
 											));
 								}
@@ -534,6 +605,7 @@ public class DbUpdater {
 			}catch(Exception ex){
 				ex.printStackTrace();
 			}
+			*/
 		}
 	}
 
@@ -543,15 +615,15 @@ public class DbUpdater {
 			for (AnalysisFull analysis : analyses){
 				System.out.println("Updating analysis " + analysis);
 				Map<String,Integer> availableSamples = new HashMap<String,Integer>();
-				try (Results res = DB.select(Schema.HIGHLANDER, "SELECT `value` FROM "+analysis.getFromPossibleValues()+" WHERE field = 'sample'")) {
+				try (Results res = DB.select(Schema.HIGHLANDER, "SELECT `value` "+Table.from(Suffix._possible_values, analysis)+" WHERE field = 'sample'")) {
 					while (res.next()){
 						availableSamples.put(res.getString(1),0);
 					}
 				}
 				if (!availableSamples.isEmpty()){
-					try (Results res = DB.select(Schema.HIGHLANDER, "SELECT sample, project_id FROM projects WHERE sample IN ("+HighlanderDatabase.makeSqlList(availableSamples.keySet(), String.class)+")")) {
+					try (Results res = DB.select(Schema.HIGHLANDER, Table.selectFrom(Stream.of(Field.sample, Field.project_id), analysis) + "WHERE "+Field.sample+" IN ("+HighlanderDatabase.makeSqlList(availableSamples.keySet(), String.class)+")")) {
 						while (res.next()){
-							availableSamples.put(res.getString(1),res.getInt(2));
+							availableSamples.put(res.getString(Field.sample.getName()),res.getInt(Field.project_id.getName()));
 						}
 					}
 				}
@@ -721,7 +793,7 @@ public class DbUpdater {
 	 */
 	public static void main(String[] args) {
 		try{
-Map<ToolArgument, String> arguments = new EnumMap<>(ToolArgument.class);
+			Map<ToolArgument, String> arguments = new EnumMap<>(ToolArgument.class);
 			
 			Tool tool = null;
 			boolean help = false;
@@ -782,7 +854,7 @@ Map<ToolArgument, String> arguments = new EnumMap<>(ToolArgument.class);
 					if (arguments.containsKey(ToolArgument.analysis)) {
 						if (!arguments.get(ToolArgument.analysis).equalsIgnoreCase("ALL")){
 							for (String s : arguments.get(ToolArgument.analysis).split("\\+")){
-								analyses.add(new AnalysisFull(new Analysis(s)));
+								analyses.add(new AnalysisFull(s));
 							}
 						}else{
 							analyses = AnalysisFull.getAvailableAnalyses();
@@ -796,7 +868,13 @@ Map<ToolArgument, String> arguments = new EnumMap<>(ToolArgument.class);
 					}
 					switch(tool){
 					case annotations:
-						dbu.updateAnnotations(analyses, annotations, Integer.parseInt(arguments.get(ToolArgument.threads)));
+						dbu.updateAnnotationsFromVCF(new Reference(arguments.get(ToolArgument.genome)), arguments.get(ToolArgument.vcf), VariantCaller.valueOf(arguments.get(ToolArgument.caller)), arguments.get(ToolArgument.verbose).equals("1"));
+						break;
+					case pruneunannotatedvariantgenes:
+						dbu.pruneUnannotatedVariantGenes(new Reference(arguments.get(ToolArgument.genome)));
+						break;
+					case datasource:
+						dbu.updateAnnotationsFromDatasource(analyses, annotations, Integer.parseInt(arguments.get(ToolArgument.threads)));
 						//dbu.updateSpliceSiteConsensus(analyses, annotations, Integer.parseInt(arguments.get(ToolArgument.threads)));
 						break;
 					case ngslogistics:
@@ -810,9 +888,6 @@ Map<ToolArgument, String> arguments = new EnumMap<>(ToolArgument.class);
 						break;
 					case updateiontorrent:
 						dbu.updateIonTorrentFiles();
-						break;
-					case pop1000g:
-						dbu.update1000g(analyses);
 						break;
 					}
 					dbu.DB.disconnectAll();

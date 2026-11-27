@@ -24,7 +24,6 @@
 package be.uclouvain.ngs.highlander.tools;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -36,13 +35,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.util.CellRangeAddress;
-import org.apache.poi.xssf.streaming.SXSSFWorkbook;
-
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Parameters;
 import be.uclouvain.ngs.highlander.Tools;
@@ -50,13 +42,10 @@ import be.uclouvain.ngs.highlander.administration.DbBuilder;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
-import be.uclouvain.ngs.highlander.datatype.Gene;
-import be.uclouvain.ngs.highlander.datatype.MutatedSequence;
-import be.uclouvain.ngs.highlander.datatype.MutatedSequence.Type;
-import be.uclouvain.ngs.highlander.datatype.Reference;
-import be.uclouvain.ngs.highlander.datatype.Variant;
 
 /**
 * This class is only used for internal tests of new functionalities. 
@@ -219,7 +208,7 @@ public class Tests {
 				Map<String,Integer> genes = new TreeMap<>();
 				try(FileWriter details_writer = new FileWriter(details_file)){
 					try(Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-							"SELECT chr, start, end, gene_symbol, exon FROM "+analysis.getFromCoverageRegions()+" WHERE utr IS FALSE AND coding IS TRUE", true)){
+							"SELECT chr, start, end, gene_symbol, exon "+Table.from(Suffix._coverage_regions, analysis)+" WHERE utr IS FALSE AND coding IS TRUE", true)){
 						while (res.next()) {
 							String chr = res.getString("chr");
 							int start = res.getInt("start");
@@ -295,176 +284,37 @@ public class Tests {
 			}
 		}
 	}
-
-	public static void exportSequences() throws Exception {
-		int[] variant_sample_ids = new int[] {
-				604492402,	
-				604502095,
-				604486564,	
-				604554905,	
-				604477395,	
-				604479082,	
-				604479733,	
-				604482381,	
-				604486563,	
-				604489230,	
-				604505790,	
-				604521552,	//INS 1 FWD stop dans même exon
-				604505795,	//INS 1 REV stop dans même exon
-				604555590,	//INS 1 REV stop dans autre exon
-				604555196,	//DEL 2 REV stop dans même exon (+ que 12)
-				604550088,	//DEL 2 FWD stop dans même exon (+ que 12)
-				604486795,	//STOP LOST REV
-				604492042,	//STOP LOST FWD
-		};
-		int rangeAA = 12;
-		File xls = new File("C:\\Users\\Raphaël\\Downloads\\Test_export_sequences.xlsx");
-		try(Workbook wb = new SXSSFWorkbook(100)){  		
-			Sheet sheet = wb.createSheet("test");
-			sheet.createFreezePane(0, 1);		
-			int r = 0;
-			Row row = sheet.createRow(r++);
-			String[] headers = new String[] {
-					"variantSampleId",
-					"sample",
-					"chr",
-					"pos",
-					"ref",
-					"alt",
-					"gene",
-					"type",
-					"strand",
-					"hgvs",
-					"effect",
-					"nucleotides reference (forward)",
-					"length",
-					"nucleotides mutation (forward)",
-					"length",
-					"nucleotides reference (reverse complement)",
-					"length",
-					"nucleotides mutation (reverse complement)",
-					"length",
-					"amino acids reference",
-					"length",
-					"amino acids mutation",
-					"length",
-			};
-			for (int c = 0 ; c < headers.length ; c++){
-				Cell cell = row.createCell(c);
-				cell.setCellValue(headers[c]);
-			}
-			sheet.setAutoFilter(new CellRangeAddress(0, 0, 0, headers.length));							
-			for (int id : variant_sample_ids) {
-				String sample = "?";
-				String ensg = "?";
-				String hgvs = "?";
-				String eff = "?";
-				String strand = "?";
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT " + Field.sample + ", " + Field.transcript_ensembl + ", " + Field.hgvs_protein + ", " + Field.snpeff_effect + " "
-								+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-								+ Highlander.getCurrentAnalysis().getJoinStaticAnnotations()
-								+ Highlander.getCurrentAnalysis().getJoinGeneAnnotations()
-								+ Highlander.getCurrentAnalysis().getJoinProjects()
-								+ "WHERE "+Field.variant_sample_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = " + id
-						)) {
-					if (res.next()){
-						sample = res.getString(1);
-						ensg = res.getString(2);
-						hgvs = (res.getObject(3) != null) ? res.getString(3) : "";
-						eff = (res.getObject(4) != null) ? res.getString(4) : "";
-					}else{
-						throw new Exception("Id " + id + " not found in the database");
+	
+	/**
+	 * Verify the new importation pipeline set in place for Highlander 18.
+	 * (1) Check any column with no values
+	 * 
+	 * @param analysis
+	 * @throws Exception
+	 */
+	public static void checkStaticAnnotationsImportation(AnalysisFull analysis) throws Exception {
+		System.out.println("Table,Field,Count");
+		for (Field field : Field.getAvailableFields(analysis, Suffix.getSampleImportationAnnotations().toList(), false)) {
+			if (!field.getTableSuffix().equals(Suffix._sample_annotations)) {
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT COUNT(*) AS count "+Table.from(field.getTableSuffix(), analysis)+" WHERE `"+field.getName()+"` IS NOT NULL")){
+					if (res.next()) {
+						System.out.println(Table.quoted(field.getTableSuffix(), analysis) + ",`" + field.getName() + "`," + res.getInt(1));
 					}
-				}
-				Variant variant = new Variant(id);
-				Reference genome = Highlander.getCurrentAnalysis().getReference();
-				if (ensg != null) {
-					Gene gene = new Gene(ensg, genome, variant.getChromosome(), true);
-					strand = (gene.isStrandPositive()) ? "+" : "-";
-					boolean hasNewStop = (eff.equalsIgnoreCase("FRAME_SHIFT") || eff.equalsIgnoreCase("STOP_LOST"));
-					MutatedSequence seq =  new MutatedSequence(variant, gene, genome, rangeAA, hasNewStop);
-					System.out.println(id + "\t" + sample + "\t" + seq.getVariant().getChromosome() + "\t" + seq.getVariant().getPosition() + "\t" + seq.getVariant().getReference() + "\t" + seq.getVariant().getAlternative() + "\t" + seq.getGene().getGeneSymbol() + "\t" + strand + "\t" + hgvs + "\t" + eff + "\t" + seq.getSequence(Type.NUCLEOTIDES, false, false) + "\t" + seq.getSequence(Type.NUCLEOTIDES, true, false) + "\t" + seq.getSequence(Type.NUCLEOTIDES, false, true) + "\t" + seq.getSequence(Type.NUCLEOTIDES, true, true) + "\t" + seq.getSequence(Type.AMINO_ACIDS, false, false) + "\t" + seq.getSequence(Type.AMINO_ACIDS, true, false));
-					row = sheet.createRow(r++);								
-					int c=0;
-					Cell cell = row.createCell(c++);
-					cell.setCellValue(id);
-					cell = row.createCell(c++);
-					cell.setCellValue(sample);
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getVariant().getChromosome() );
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getVariant().getPosition());
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getVariant().getReference());
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getVariant().getAlternative());
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getGene().getGeneSymbol());
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getVariant().getVariantType().toString());
-					cell = row.createCell(c++);
-					cell.setCellValue(strand);
-					cell = row.createCell(c++);
-					cell.setCellValue(hgvs);
-					cell = row.createCell(c++);
-					cell.setCellValue(eff);
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.NUCLEOTIDES, false, false));
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.NUCLEOTIDES, false, false).length());
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.NUCLEOTIDES, true, false));
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.NUCLEOTIDES, true, false).length());
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.NUCLEOTIDES, false, true));
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.NUCLEOTIDES, false, true).length());
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.NUCLEOTIDES, true, true));
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.NUCLEOTIDES, true, true).length());
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.AMINO_ACIDS, false, false));
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.AMINO_ACIDS, false, false).length());
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.AMINO_ACIDS, true, false));
-					cell = row.createCell(c++);
-					cell.setCellValue(seq.getSequence(Type.AMINO_ACIDS, true, false).length());
-				}else {
-					System.out.println(id + "\t" + sample + "\t" + variant.getChromosome() + "\t" + variant.getPosition() + "\t" + variant.getReference() + "\t" + variant.getAlternative() + "\t" + "NO GENE");
-					row = sheet.createRow(r++);								
-					int c=0;
-					Cell cell = row.createCell(c++);
-					cell.setCellValue(id);
-					cell = row.createCell(c++);
-					cell.setCellValue(sample);
-					cell = row.createCell(c++);
-					cell.setCellValue(variant.getChromosome() );
-					cell = row.createCell(c++);
-					cell.setCellValue(variant.getPosition());
-					cell = row.createCell(c++);
-					cell.setCellValue(variant.getReference());
-					cell = row.createCell(c++);
-					cell.setCellValue(variant.getAlternative());
-				}
-			}
-			try (FileOutputStream fileOut = new FileOutputStream(xls)){
-				wb.write(fileOut);
+				}							
 			}
 		}
-
 	}
 	
 	public static void main(String[] args) {
 		try {
 			//Highlander.initialize(new Parameters(false, new File("..\\config\\GEHU admin\\settings.xml")), 20);			
-			Highlander.initialize(new Parameters(false, new File("..\\config\\GEHU\\settings.xml.ddus")), 20);			
+			Highlander.initialize(new Parameters(false, new File("..\\config\\GEHU\\dev.xml")), 20);			
 			
+			checkStaticAnnotationsImportation(new AnalysisFull("exomes_hg38"));
+			
+			/*
 			exportSequences();
-			
+			*/
 			/*
 			reimportAllFastQC(true);
 			*/
@@ -517,7 +367,7 @@ public class Tests {
 				}
 			*/
 			/*
-			verifyDBNSFP(new AnalysisFull(new Analysis("exomes_hg38")));
+			verifyDBNSFP(new AnalysisFull("exomes_hg38"));
 			*/
 		}catch(Exception ex) {
 			ex.printStackTrace();

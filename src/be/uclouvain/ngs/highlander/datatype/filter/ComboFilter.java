@@ -40,13 +40,13 @@ import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -71,6 +71,7 @@ import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.VariantResults;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 
 public class ComboFilter extends Filter {
@@ -991,32 +992,35 @@ public class ComboFilter extends Filter {
 	}
 
 	@Override
-	public Map<Integer,String> getResultIds(Set<String> autoSamples) throws Exception {
+	public Set<VariantIds> getResultIds(Set<String> autoSamples) throws Exception {
 		nVariants = -1;
-		Map<Integer,String> ids;
+		Set<VariantIds> ids;
 		if (isSimple){
 			ids = filter.getResultIds(autoSamples);
 		}else{
-			ids = new HashMap<Integer, String>();
+			ids = new HashSet<VariantIds>();
 			if (logicop == LogicalOperator.OR){
 				Highlander.waitingPanel.setProgressString("Combo filters union", true);
 				for (ComboFilter combo : comboList){
-					ids.putAll(combo.getResultIds(getAllSamples()));
+					ids.addAll(combo.getResultIds(getAllSamples()));
 				}
 			}else if (logicop == LogicalOperator.AND){
 				Highlander.waitingPanel.setProgressString("Combo filters intersection", true);
-				List<Map<Integer,String>> list = new ArrayList<Map<Integer,String>>();
+				List<Set<VariantIds>> list = new ArrayList<Set<VariantIds>>();
 				for (ComboFilter combo : comboList){
 					list.add(combo.getResultIds(getAllSamples()));
 				}
-				Set<String> intersection = new HashSet<String>(list.get(0).values());
+				Set<Long> intersection = list.get(0).stream()
+				    .mapToLong(VariantIds::variant_id)
+				    .boxed()
+				    .collect(Collectors.toCollection(HashSet::new));
 				for (int i=1 ; i < list.size() ; i++){
-					intersection.retainAll(list.get(i).values());
+					intersection.retainAll(list.get(i).stream().mapToLong(VariantIds::variant_id).boxed().collect(Collectors.toSet()));
 				}
-				for (Map<Integer,String> map : list){
-					for (int id : map.keySet()){
-						if (intersection.contains(map.get(id))){
-							ids.put(id, map.get(id));
+				for (Set<VariantIds> map : list){
+					for (VariantIds id : map){
+						if (intersection.contains(id.variant_id())){
+							ids.add(id);
 						}
 					}
 				}
@@ -1029,22 +1033,21 @@ public class ComboFilter extends Filter {
 	@Override
 	protected List<Field> getQueryWhereFields() throws Exception {
 		List<Field> list = new ArrayList<Field>();
-		list.add(Field.variant_sample_id);
+		list.add(Field.variant_id);
+		list.add(Field.gene_id);
+		list.add(Field.project_id);
 		return list;
 	}
 
 	@Override
 	protected String getQueryWhereClause(boolean includeTableWithJoinON) throws Exception {		
-		Map<Integer,String> resultIds = getResultIds(getAllSamples());
-		Field id = Field.variant_sample_id;
-		if (resultIds.isEmpty()) return (id.getQueryWhereName(Highlander.getCurrentAnalysis(), false) + " IS NULL");
-		return (id.getQueryWhereName(Highlander.getCurrentAnalysis(), false) + " IN ("+HighlanderDatabase.makeSqlList(resultIds.keySet(), Integer.class)+")");
+		Set<VariantIds> resultIds = getResultIds(getAllSamples());
+		return HighlanderDatabase.makeVariantIdsWhereClause(Highlander.getCurrentAnalysis(), includeTableWithJoinON, resultIds);
 	}
 
 	@Override
 	protected VariantResults extractResults(Results res, List<Field> headers, String progressTxt, boolean indeterminateProgress) throws Exception {		
-		Map<Integer, Object[]> dataMap = new LinkedHashMap<Integer, Object[]>();
-		Map<Integer, String> variants = new LinkedHashMap<Integer, String>();
+		Map<VariantIds, Object[]> dataMap = new LinkedHashMap<VariantIds, Object[]>();
 		int resCount=0;
 		while (res.next() && !Highlander.waitingPanel.isCancelled()){
 			if (indeterminateProgress){
@@ -1065,18 +1068,19 @@ public class ComboFilter extends Filter {
 				}
 				col++;
 			}
-			int id = res.getInt("variant_sample_id");
-			String variant = 	res.getString("chr") + "-" +
-					res.getString("pos") + "-" +
-					res.getString("length") + "-" +
-					res.getString("reference") + "-" + 
-					res.getString("alternative");
-			dataMap.put(id, rowData);
-			variants.put(id, variant);
+			VariantIds variantIds = new VariantIds(
+					res.getLong(Field.variant_gene_project_id.getName(), -1), 
+					res.getLong(Field.variant_gene_id.getName()), 
+					res.getLong(Field.variant_project_id.getName()), 
+					res.getLong(Field.variant_id.getName()), 
+					res.getInt(Field.gene_id.getName()), 
+					res.getInt(Field.project_id.getName())
+					);
+			dataMap.put(variantIds, rowData);
 		}
 		if (Highlander.waitingPanel.isCancelled()) {
 			throw new CancelException();
 		}
-		return new VariantResults(headers, dataMap, variants);
+		return new VariantResults(headers, dataMap);
 	}
 }

@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
@@ -64,8 +65,10 @@ import be.uclouvain.ngs.highlander.Resources.Palette;
 import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Tools.HttpUtility.Callback;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Report;
@@ -417,9 +420,9 @@ public class Kraken extends JFrame {
 	private String getProject(Analysis analysis, String sample) {
 		String project = "unknown_run";
 		try {
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT run_label "
-					+ "FROM projects JOIN projects_analyses USING (project_id) "
-					+ "WHERE sample = '"+sample+"' AND analysis = '"+analysis+"'")) {
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+					Table.selectFrom(Stream.of(Field.run_label), Stream.of(Field.sample, Field.analysis), null)
+					+ "WHERE "+Field.sample+" = '"+sample+"' AND "+Field.analysis+" = '"+analysis+"'")) {
 				if (res.next()){
 					project = res.getString(1);
 				}

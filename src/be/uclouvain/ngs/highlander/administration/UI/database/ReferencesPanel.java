@@ -25,6 +25,7 @@ package be.uclouvain.ngs.highlander.administration.UI.database;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.FileDialog;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
@@ -33,6 +34,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -62,12 +64,14 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 
 import be.uclouvain.ngs.highlander.Resources.Img;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.administration.UI.ManagerPanel;
 import be.uclouvain.ngs.highlander.administration.UI.ProjectManager;
 import be.uclouvain.ngs.highlander.database.DBUtils;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.datatype.Reference;
+import be.uclouvain.ngs.highlander.datatype.Reference.ReferenceAnnotationSources;
 
 /**
 * @author Raphael Helaers
@@ -84,6 +88,7 @@ public class ReferencesPanel extends ManagerPanel {
 	private List<JCheckBox> chromosomes = new ArrayList<>();
 	private JTextArea txtAreaDescription = new JTextArea();
 	private JScrollPane scrollSchemas = new JScrollPane();
+	private JScrollPane scrollFiles = new JScrollPane();
 	private JScrollPane scrollChromosomes = new JScrollPane();
 	
 	public ReferencesPanel(ProjectManager manager){
@@ -152,7 +157,7 @@ public class ReferencesPanel extends ManagerPanel {
 		panel_description.add(txtAreaDescription, BorderLayout.CENTER);
 		panel_right_north.add(panel_description, BorderLayout.NORTH);
 		
-		JPanel panel_center = new JPanel(new GridLayout(1, 2));
+		JPanel panel_center = new JPanel(new GridLayout(1, 3));
 		panel_right.add(panel_center, BorderLayout.CENTER);
 		
 		JPanel panel_schemas = new JPanel(new BorderLayout());
@@ -161,6 +166,12 @@ public class ReferencesPanel extends ManagerPanel {
 		panel_schemas.add(scrollSchemas, BorderLayout.CENTER);
 		panel_center.add(panel_schemas);
 
+		JPanel panel_files = new JPanel(new BorderLayout());
+		panel_files.setBorder(BorderFactory.createTitledBorder("Annotation files"));
+		scrollFiles.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+		panel_files.add(scrollFiles, BorderLayout.CENTER);
+		panel_center.add(panel_files);
+		
 		JPanel panel_chromosomes = new JPanel(new BorderLayout());
 		panel_chromosomes.setBorder(BorderFactory.createTitledBorder("Chromosomes to use in Highlander"));
 		scrollChromosomes.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -225,6 +236,7 @@ public class ReferencesPanel extends ManagerPanel {
 	
 	private void fill(Reference reference) {
 		scrollSchemas.setViewportView(null);
+		scrollFiles.setViewportView(null);
 		scrollChromosomes.setViewportView(null);
 		txtAreaDescription.setText("");
 		if (reference != null) {
@@ -252,6 +264,52 @@ public class ReferencesPanel extends ManagerPanel {
 					}
 				}
 			}
+			JPanel panel_files_in = new JPanel(new GridBagLayout());
+			for (ReferenceAnnotationSources source : ReferenceAnnotationSources.values()) {
+				JLabel lbl_source = new JLabel(source.toString());
+				JButton button = new JButton("Import from file");
+				button.addActionListener(new ActionListener() {
+					@Override
+					public void actionPerformed(ActionEvent e) {
+						new Thread(new Runnable() {
+							@Override
+							public void run() {
+								SwingUtilities.invokeLater(new Runnable() {
+									@Override
+									public void run() {
+										waitingPanel.setVisible(true);
+										waitingPanel.start();
+									}
+								});
+								try {
+									FileDialog chooser = new FileDialog(new JFrame(), "Annotation file for " + source.toString(), FileDialog.LOAD) ;
+									Tools.centerWindow(chooser, false);
+									chooser.setVisible(true) ;
+									if (chooser.getFile() != null) {
+										String filename = chooser.getDirectory() + chooser.getFile();
+										File file = new File(filename);
+										reference.setGeneAnnotations(source, file);
+									}
+								}catch(Exception ex) {
+									ProjectManager.toConsole(ex);
+								}
+								SwingUtilities.invokeLater(new Runnable() {
+									@Override
+									public void run() {
+										waitingPanel.setVisible(false);
+										waitingPanel.stop();
+									}
+								});								
+							}
+						}, "ReferencesPanel.importAnnotationFile").start();
+					}
+				});
+				panel_files_in.add(lbl_source, new GridBagConstraints(0, source.ordinal(), 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+				panel_files_in.add(button, new GridBagConstraints(1, source.ordinal(), 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+				panel_files_in.add(new JPanel(), new GridBagConstraints(2, source.ordinal(), 1, 1, 1.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.HORIZONTAL, new Insets(0,0,0,0), 0, 0));
+			}
+			panel_files_in.add(new JPanel(), new GridBagConstraints(0, ReferenceAnnotationSources.values().length, 3, 1, 1.0, 1.0, GridBagConstraints.WEST, GridBagConstraints.BOTH, new Insets(0,0,0,0), 0, 0));
+			scrollFiles.setViewportView(panel_files_in);
 			txtAreaDescription.setText(reference.getDescription());
 			int row = 0;
 			for (final Schema schema : schemas.keySet()) {
@@ -273,6 +331,7 @@ public class ReferencesPanel extends ManagerPanel {
 										String newDatabase = ((JComboBox<?>)e.getSource()).getSelectedItem().toString();
 										if (!newDatabase.equals("SCHEMA UNAVAILABLE")) {
 											try {
+												//TODO 18 - If ensembl db is modified the annotations databases must be "reset"
 												reference.updateSchema(schema, newDatabase);
 											}catch(Exception ex) {
 												ProjectManager.toConsole(ex);
@@ -357,6 +416,7 @@ public class ReferencesPanel extends ManagerPanel {
 					if (description != null){
 						Object ensembl = JOptionPane.showInputDialog(this, "Select the Ensembl database to used with this reference", "Creating reference", JOptionPane.QUESTION_MESSAGE, Img.AddMain.getScaledIcon(64), availableSchema, null);
 						if (ensembl != null){
+							//TODO APRES DB 18 FONCTIONNELLE - Ask for TSV annotation files from dbnsfp, gnomad, PhenotypeOrthologous
 							ProjectManager.toConsole("-----------------------------------------------------");
 							ProjectManager.toConsole("Creating reference " + name);
 							final Reference reference = new Reference(name, new ArrayList<>(), description.toString(), Schema.ENSEMBL, ensembl.toString());

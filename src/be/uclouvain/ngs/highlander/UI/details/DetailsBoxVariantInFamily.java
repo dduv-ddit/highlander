@@ -37,6 +37,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -54,8 +55,11 @@ import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.Zygosity;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
+import be.uclouvain.ngs.highlander.datatype.Variant.Zygosity;
 
 /**
  * Displays all samples from each individual of the whole family, and indicates if the variant is found in other samples, whichever the analysis.
@@ -70,8 +74,8 @@ public class DetailsBoxVariantInFamily extends DetailsBox {
 
 	private JPanel tablePanel;
 
-	public DetailsBoxVariantInFamily(int variantId, DetailsPanel mainPanel){
-		this.variantSampleId = variantId;
+	public DetailsBoxVariantInFamily(VariantIds variantIds, DetailsPanel mainPanel){
+		this.variantIds = variantIds;
 		this.mainPanel = mainPanel;
 		boolean visible = mainPanel.isBoxVisible(getTitle());				
 		initCommonUI(visible);
@@ -101,41 +105,26 @@ public class DetailsBoxVariantInFamily extends DetailsBox {
 	protected void loadDetails(){
 		try {
 			Map<String, Map<String, Map<Analysis, Zygosity>>> map = new TreeMap<>();
-			Set<Analysis> analyses = new HashSet<>();
-			Analysis current = Highlander.getCurrentAnalysis();	
-			String family = "", chr = "", pos = "", length = "", ref = "", alt = "", gene_symbol = "";
+			Set<AnalysisFull> analyses = new HashSet<>();
+			AnalysisFull current = Highlander.getCurrentAnalysis();	
+			long variant_gene_id = variantIds.variant_gene_id();
+			String family = "";
 			try (Results res = DB.select(Schema.HIGHLANDER,
-					"SELECT `family`, "
-					+ "`" + Field.chr.getName() + "`, "
-					+ "`" + Field.pos.getName() + "`, "
-					+ "`" + Field.length.getName() + "`, "
-					+ "`" + Field.reference.getName() + "`, "
-					+ "`" + Field.alternative.getName() + "`, "
-					+ "`" + Field.gene_symbol.getName() + "` "
-					+ "FROM " + current.getFromSampleAnnotations()
-					+ current.getJoinProjects()
-					+ "WHERE "+Field.variant_sample_id.getQueryWhereName(current, false)+" = " + variantSampleId
+					Table.selectFrom(Stream.of(Field.family), Stream.of(Field.project_id), current)
+					+ "WHERE "+Field.project_id.getQueryWhereName(current, false)+" = " + variantIds.project_id()
 					)){
 				if (res.next()){
 					family = res.getString("family");
-					chr = res.getString(Field.chr.getName());
-					pos = res.getString(Field.pos.getName());
-					length = res.getString(Field.length.getName());
-					ref = res.getString(Field.reference.getName());
-					alt = res.getString(Field.alternative.getName());
-					gene_symbol = res.getString(Field.gene_symbol.getName());
 				}
 			}
 			try (Results res = DB.select(Schema.HIGHLANDER,
-					"SELECT `individual`, `sample`, `analysis` "
-					+ "FROM `projects` "
-					+ "JOIN `projects_analyses` USING (`project_id`) "
-					+ "WHERE `family` = '"+family+"'"
+					Table.selectFrom(Stream.of(Field.individual, Field.sample, Field.analysis), Stream.of(Field.family), current)
+					+ "WHERE `"+Field.family+"` = '"+family+"'"
 					)){
 				while (res.next()){
-					String individual = res.getString("individual");
-					String sample = res.getString("sample");
-					Analysis analysis = new Analysis(res.getString("analysis"));
+					String individual = res.getString(Field.individual.getName());
+					String sample = res.getString(Field.sample.getName());
+					AnalysisFull analysis = Highlander.getAnalysis(res.getString(Field.analysis.getName()));
 					if (!map.containsKey(individual)) {
 						map.put(individual, new TreeMap<>());
 					}
@@ -146,22 +135,15 @@ public class DetailsBoxVariantInFamily extends DetailsBox {
 					analyses.add(analysis);
 				}
 			}
-			for (Analysis analysis : analyses) {
+			for (AnalysisFull analysis : analyses) {
 				try (Results res = DB.select(Schema.HIGHLANDER,
-						"SELECT `individual`, `sample`, " + Field.zygosity.getQuerySelectName(analysis, false)
-						+ " FROM " + analysis.getFromSampleAnnotations()
-						+ analysis.getJoinProjects()
+						Table.selectFrom(Stream.of(Field.individual, Field.sample, Field.zygosity), Stream.of(Field.family, Field.variant_gene_id), analysis)
 						+ "WHERE "+Field.individual.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(map.keySet(), String.class) + ") "
-						+ "AND `" + Field.chr.getName() + "` = '"+chr+"' "
-						+ "AND `" + Field.pos.getName() + "` = "+pos+ " "
-						+ "AND `" + Field.length.getName() + "` = "+length+ " "
-						+ "AND `" + Field.reference.getName() + "` = '"+ref+"' "
-						+ "AND `" + Field.alternative.getName() + "` = '"+alt+"' "
-						+ "AND `" + Field.gene_symbol.getName() + "` = '"+gene_symbol+"'"
+						+ "AND `" + Field.variant_gene_id.getName() + "` = '"+variant_gene_id+"'"
 						)){
 					while (res.next()){
-						String individual = res.getString("individual");
-						String sample = res.getString("sample");
+						String individual = res.getString(Field.individual.getName());
+						String sample = res.getString(Field.sample.getName());
 						Zygosity zygosity = Zygosity.valueOf(res.getString(Field.zygosity.getName()));
 						map.get(individual).get(sample).put(analysis, zygosity);
 					}

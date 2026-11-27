@@ -70,6 +70,8 @@ import be.uclouvain.ngs.highlander.UI.misc.WrapLayout;
 import be.uclouvain.ngs.highlander.administration.UI.ManagerPanel;
 import be.uclouvain.ngs.highlander.administration.UI.ProjectManager;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull.VariantCaller;
@@ -705,7 +707,7 @@ public class AnalysesPanel extends ManagerPanel {
 			try {
 				ProjectManager.toConsole("-----------------------------------------------------");
 				ProjectManager.toConsole("Setting coverage regions for '"+analysis+"'");
-				DB.update(Schema.HIGHLANDER, "DELETE FROM "+analysis.getFromCoverageRegions());
+				DB.update(Schema.HIGHLANDER, "TRUNCATE "+Table.quoted(Suffix._coverage_regions, analysis));
 				ProjectManager.toConsole("Biotypes included: ");
 				for (String biotype : biotypes.keySet()) {
 					ProjectManager.toConsole("- " + biotype + "("+(biotypes.get(biotype)?"with":"without")+" UTR)");					

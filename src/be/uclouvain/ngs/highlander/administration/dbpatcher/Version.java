@@ -86,8 +86,8 @@ public abstract class Version implements Comparable<Version> {
 		DbPatcher.toConsole(line);
 	}
 	
-	protected void updateAndPrint(Schema schema, String query) throws Exception {
-		DbPatcher.updateAndPrint(schema, query);
+	protected int updateAndPrint(Schema schema, String query) throws Exception {
+		return DbPatcher.updateAndPrint(schema, query);
 	}
 	
 }

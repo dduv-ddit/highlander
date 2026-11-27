@@ -50,12 +50,17 @@ import be.uclouvain.ngs.highlander.UI.tools.BurdenTest.Source;
 import be.uclouvain.ngs.highlander.administration.users.User;
 import be.uclouvain.ngs.highlander.administration.users.User.Settings;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Table.AnnotationCategory;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
+import be.uclouvain.ngs.highlander.datatype.Consequence;
+import be.uclouvain.ngs.highlander.datatype.Reference;
 import be.uclouvain.ngs.highlander.datatype.SNPEffect.Effect;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.Impact;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.Zygosity;
+import be.uclouvain.ngs.highlander.datatype.Variant.Impact;
+import be.uclouvain.ngs.highlander.datatype.Variant.SOVariantClass;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
+import be.uclouvain.ngs.highlander.datatype.Variant.Zygosity;
 import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter.ComparisonOperator;
 
 public class Field implements Serializable, Comparable<Field> {
@@ -64,12 +69,20 @@ public class Field implements Serializable, Comparable<Field> {
 
 	public enum SampleType {Germline,Somatic}
 	public enum StructuralVariantType {INS,DEL,DUP,INV,CNV,BND,LINE1,SVA,ALU}
-	public enum ImpactPrediction {DAMAGING,TOLERATED}
+	public enum ImpactPrediction {DAMAGING,TOLERATED,AMBIGUOUS}
+	public enum Pathogenicity {Benign,Likely_benign,Uncertain_significance,Likely_pathogenic,Pathogenic}
 	public enum SplicingPrediction {AFFECTING_SPLICING,SPLICING_UNAFFECTED}
 	public enum TorrentEvaluation {SIGNIFICANT,NON_SIGNIFICANT}
 	public enum FitCons {HIGHLY_SIGNIFICANT,SIGNIFICANT,INFORMATIVE,OTHER}
 	public enum Aloft {DOMINANT,RECESSIVE,TOLERANT}
-	
+	public enum Confidence {HIGH,LOW}
+	public enum FeatureType {Transcript,RegulatoryFeature,MotifFeature}
+	public enum Mane {MANE_Select,MANE_Plus_Clinical}
+	public enum Appris {P1,P2,P3,P4,A1,A2}
+	public enum GDI {Low,Medium,High}
+	public enum SplicingRegion {exonic,core_acceptor,core_donor,extended_acceptor,extended_donor}
+	public enum SplicingSite {Donor_loss,Acceptor_loss}
+
 	public enum Insilico {NOT_CHECKED,OK,SUSPECT,NOT_OK}
 	public enum Reporting {NOT_CHECKED,YES,NO}
 	public enum Validation {NOT_CHECKED,VALIDATED,SUSPECT,INVALIDATED}
@@ -82,9 +95,30 @@ public class Field implements Serializable, Comparable<Field> {
 	private static Map<String,Integer> fieldWidths = new LinkedHashMap<String, Integer>();
 	private static Map<String,Integer> fieldAlignments = new LinkedHashMap<String, Integer>();
 
+	//Foreign keys
 	public static Field project_id;
+	public static Field gene_id;
+	public static Field variant_id;
+	public static Field variant_gene_id;
+	public static Field variant_project_id;
+	public static Field variant_gene_project_id;
+	public static Field chr_id;
+	public static Field ref_allele_id;
+	public static Field alt_allele_id;
+	public static Field allele_id;
+	public static Field analysis; //This field MUST be linked to table/suffix `projects_analyses` and NOT `analyses` - Methods getFrom and selectFrom in Table will always need to JOIN `projects_analyses` and never `analyses`
+	public static Field category;
+	public static Field field;
+	public static Field pathology_id;
+	public static Field population_id;
+	public static Field username;
+	public static Field tag;
+	public static Field region_id; //TODO COVERAGE - remove -- coverage tables will disappear
+	
+	//Fields defining variants and samples
 	public static Field individual;
-	public static Field sample;
+	public static Field family;
+	public static Field sample; 
 	public static Field pathology;
 	public static Field pathology_description;
 	public static Field population;
@@ -92,27 +126,25 @@ public class Field implements Serializable, Comparable<Field> {
 	public static Field platform;
 	public static Field run_label;
 	public static Field sample_type;
-	public static Field variant_sample_id;
-	public static Field variant_static_id;
-	public static Field variant_custom_id;
-	public static Field gene_id;
-	public static Field insert_date_sample;
-	public static Field insert_date_static;
-	public static Field insert_date_custom;
-	public static Field insert_date_gene;
-	public static Field chr;
+	public static Field chr; 
 	public static Field pos;
 	public static Field length;
-	public static Field reference;
+	public static Field reference; 
 	public static Field alternative;
+	public static Field allele;
+	public static Field sequence;
+	public static Field sequence_md5;
 	public static Field variant_type;
 	public static Field num_genes;
-	public static Field gene_symbol;
-	public static Field protein_pos;
-	public static Field hgvs_dna;
-	public static Field hgvs_protein;
-	public static Field snpeff_other_transcripts;
-	public static Field dbsnp_id;
+	public static Field gene_symbol; 
+	public static Field variant_external_id;
+	public static Field existing_variation;
+	public static Field protein_pos;	//Note that since VEP is used, this field has been changed to VARCHAR because it can be a range like 521-522. protein_pos > 0 still works in MySQL (and ranges will be retrieved)
+	public static Field hgvs_dna;	//Note that since VEP is used, this field includes Ensembl transcript id (e.g. ENST00000383070.2:c.551C>T)
+	public static Field hgvs_protein;	//Note that since VEP is used, this field includes Ensembl transcript id (e.g. ENST00000383070.2:p.174A>G)
+	public static Field amino_acids;
+	
+	//Fields for sample specific annotations
 	public static Field allelic_depth_ref;
 	public static Field allelic_depth_alt;
 	public static Field allelic_depth_proportion_ref;
@@ -125,31 +157,51 @@ public class Field implements Serializable, Comparable<Field> {
 	public static Field genotype_likelihood_hom_alt;
 	public static Field read_depth;
 	public static Field allele_num;
-	public static Field snpeff_effect;
-	public static Field snpeff_all_effects;
-	public static Field snpeff_impact;
-	public static Field splicing_ada_pred;
-	public static Field splicing_rf_pred;
-	public static Field aloft_pred;
-	public static Field vest_score;
-	public static Field revel_score;
-	public static Field mvp_score;
-	public static Field mutpred_score;
-	public static Field cadd_phred;
-	public static Field consensus_prediction;
+	
+	//Fields for static variant annotations
+	public static Field consequence;	//Note that since VEP is used, field snpeff_effect was replaced by VEP consequence ; new list of possible values ; VARCHAR instead of ENUM because a variant can have multiple consequences
+	public static Field impact; 
 	public static Field gene_ensembl;
-	public static Field transcript_ensembl;
-	public static Field transcript_uniprot_id;
-	public static Field transcript_refseq_prot;
-	public static Field transcript_refseq_mrna;
-	public static Field biotype;
-	public static Field gonl_ac;
-	public static Field gonl_af;
-	public static Field exac_ac;
-	public static Field exac_af;
-	public static Field exac_an;
-	public static Field gnomad_wes_af;
-	public static Field gnomad_wgs_af;
+	public static Field feature_id;
+	public static Field feature_type;
+	public static Field swissprot_id;
+	public static Field refseq_ids;
+	public static Field mane_select;
+	public static Field biotype;	//Note: with VEP using --regulatory, biotype can for regulatory features, not only transcripts (promoter, promoter_flanking_region, enhancer, CTCF_binding_site, open_chromatin_region, TF_binding_site)
+	public static Field gnomade_af;
+	public static Field gnomadg_af;
+	
+	//Fields used in consensus_prediction computation
+	public static Field consensus_prediction;
+	public static Field consensus_prediction_missense;
+	public static Field consensus_prediction_splicing;
+	public static Field consequence_highest;
+	public static Field cadd_phred;
+	public static Field dann_score;
+	public static Field gmvp_score;
+	public static Field gpn_msa_score;
+	public static Field mpc_score;
+	public static Field mutformer_score;
+	public static Field mutscore_score;
+	public static Field mvp_score;
+	public static Field phactboost_score;
+	public static Field promoterai_promoterai;
+	public static Field remm;
+	public static Field revel_score;
+	public static Field varity_r_score;
+	public static Field vest_score;
+	public static Field ada_score;
+	public static Field rf_score;
+	public static Field maxentscan_diff;
+	public static Field mlcsplice_mlcsplice_score;
+	public static Field pangolin_gain_score;
+	public static Field pangolin_loss_score;
+	public static Field spliceai_pred_ds_ag;
+	public static Field spliceai_pred_ds_al;
+	public static Field spliceai_pred_ds_dg;
+	public static Field spliceai_pred_ds_dl;
+	
+	//Field used for user annotations and evaluations
 	public static Field variant_of_interest;
 	public static Field variant_comments_private;
 	public static Field variant_comments_public;
@@ -196,10 +248,20 @@ public class Field implements Serializable, Comparable<Field> {
 		}
 	}
 
-	public static List<Field> getAvailableFields(Analysis analysis, boolean alphabeticalOrder){
+	public static List<Field> getAvailableFields(AnnotationCategory category, boolean alphabeticalOrder){
 		List<Field> list = new ArrayList<>();
+		list.add(Field.chr);
+		list.add(Field.pos);
+		list.add(Field.reference);
+		list.add(Field.alternative);
+		list.add(Field.length);
+		list.add(Field.gene_symbol);
+		if (category == AnnotationCategory.SAMPLE) {
+			list.add(Field.project_id);
+			list.add(Field.sample);
+		}
 		for (Field field : availableFields) {
-			if (field.hasAnalysis(analysis)) {
+			if(Suffix.getAnnotations(category).anyMatch(s -> s == field.tableSuffix)  && !field.isExcludedFromAvailableFields()) {
 				list.add(field);
 			}
 		}
@@ -210,14 +272,47 @@ public class Field implements Serializable, Comparable<Field> {
 		}
 	}
 	
-	public static List<Field> getAvailableFieldsWithPossibleValues(HighlanderDatabase DB, Analysis analysis, boolean alphabeticalOrder){
+	public static List<Field> getAvailableFields(Analysis analysis, boolean alphabeticalOrder){
+		List<Field> list = new ArrayList<>();
+		for (Field field : availableFields) {
+			if (field.hasAnalysis(analysis) && !field.isExcludedFromAvailableFields()) {
+				list.add(field);
+			}
+		}
+		if (alphabeticalOrder){
+			return new ArrayList<Field>(new TreeSet<Field>(list));
+		}else {
+			return list;
+		}
+	}
+	
+	public static List<Field> getAvailableFields(Analysis analysis, List<Suffix> suffixes, boolean alphabeticalOrder){
+		List<Field> list = new ArrayList<>();
+		for (Field field : availableFields) {
+			if (field.hasAnalysis(analysis) && !field.isExcludedFromAvailableFields()) {
+				for (Suffix suffix : suffixes) {
+					if (field.tableSuffix != null && field.tableSuffix.equals(suffix)) {
+						list.add(field);						
+						break;
+					}
+				}
+			}
+		}
+		if (alphabeticalOrder){
+			return new ArrayList<Field>(new TreeSet<Field>(list));
+		}else {
+			return list;
+		}
+	}
+	
+	public static List<Field> getAvailableFieldsWithPossibleValues(HighlanderDatabase DB, AnalysisFull analysis, boolean alphabeticalOrder){
 		List<Field> list = getAvailableFields(analysis, alphabeticalOrder);
 		try {
 			Set<String> possible = new TreeSet<>();
 			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT `field` FROM " + analysis.getFromPossibleValues() 
-					+ "WHERE `field` IN ("+HighlanderDatabase.makeSqlList(list, Field.class)+") "
-					+ "GROUP BY `field`")
+					"SELECT `"+Field.field+"` " + Table.from(Suffix._possible_values, analysis) 
+					+ "WHERE `"+Field.field+"` IN ("+HighlanderDatabase.makeSqlList(list, Field.class)+") "
+					+ "GROUP BY `"+Field.field+"`")
 					) {
 				while(res.next()) {
 					possible.add(res.getString(1));
@@ -248,22 +343,32 @@ public class Field implements Serializable, Comparable<Field> {
 		OffsetDateTime.class,
 		SampleType.class,
 		StructuralVariantType.class,
-		Effect.class,
 		ImpactPrediction.class,
+		Pathogenicity.class,
 		SplicingPrediction.class,
-		FitCons.class,
+		TorrentEvaluation.class,
 		Aloft.class,
-		Impact.class,
-		Zygosity.class,
-		VariantType.class,
-		Source.class,
+		FitCons.class,
+		Confidence.class,
+		FeatureType.class,
+		Mane.class,
+		Appris.class,
+		GDI.class,
+		SplicingRegion.class,
+		SplicingSite.class,
 		Insilico.class,
 		Reporting.class,
+		Validation.class,
 		Mosaicism.class,
 		Segregation.class,
-		Validation.class,
-		TorrentEvaluation.class,
-	};
+		Impact.class,
+		VariantType.class,
+		Zygosity.class,
+		SOVariantClass.class,
+		Consequence.class,
+		Effect.class,		
+		Source.class,
+		};
 
 	public enum Tag {FORMAT_PERCENT_0,FORMAT_PERCENT_2,IMPACT_RANKSCORE,IMPACT_PREDICTION,CONSERVATION_RANKSCORE}
 	
@@ -271,6 +376,7 @@ public class Field implements Serializable, Comparable<Field> {
 	
 	public enum Annotation {
 		HIGHLANDER (AnnotationType.OTHER, null, "Information is available in Highlander tables (like user annotations, projects, allele frequencies)"),	
+		FIXED (AnnotationType.STATIC, null, "Information is available in Highlander tables, that have been populated using external sources once (like gene annotations from gnomAD, that need to be imported only once in Highlander)."),
 		VCF (AnnotationType.SAMPLE, null, "Information will be parsed from the VCF"),											
 		COMPUTED (AnnotationType.SAMPLE, null, "Information necessitate a minor computation during importation, generally extracted from some fields present in the VCF"),									
 		CONSENSUS (AnnotationType.STATIC, null, "Information necessitate a major computation during importation, generally from a combination of multiple fields. In this case it's computation of consensus predictions."), 								
@@ -320,14 +426,17 @@ public class Field implements Serializable, Comparable<Field> {
 
 	private String name;
 	private Schema schema = Schema.HIGHLANDER;
-	private String tableSuffix = "unknown_table";
+	private Suffix tableSuffix = null;
 	private String sqlDatatype = "VARCHAR(255)";
 	private Class<?> fieldClass = String.class;
+	private boolean perVariant = false;
+	private boolean perGene = false;
+	private boolean perSample = false;
 	private String description = "unknown field";
 	private Annotation annotation = Annotation.HIGHLANDER;
 	private String header = "";
 	private String source = "unknown";
-	private Category category = null;
+	private Category cat = null;
 	private int ordering = 1000;
 	private int size = 100;
 	private int alignment = JLabel.LEFT;
@@ -335,7 +444,7 @@ public class Field implements Serializable, Comparable<Field> {
 
 	private List<ComparisonOperator> comparisonOps = new ArrayList<ComparisonOperator>();
 	private Set<Tag> tags = new HashSet<Tag>();
-	private Set<Analysis> analyses = new TreeSet<>();
+	private Set<AnalysisFull> analyses = new TreeSet<>();
 
 	/**
 	 * Dummy field
@@ -345,18 +454,21 @@ public class Field implements Serializable, Comparable<Field> {
 		this.name = name;
 	}
 	
-	public Field(String name, Schema schema, String table, String type, JSon jsonPath, String description, Annotation annotation, String header, String source, int ordering, Category category, int size, int alignment){
+	public Field(String name, Schema schema, Suffix table, String type, boolean perVariant, boolean perGene, boolean perSample, JSon jsonPath, String description, Annotation annotation, String header, String source, int ordering, Category category, int size, int alignment){
 		this.name = name;
 		this.schema = schema;
 		this.tableSuffix = table;
 		this.sqlDatatype = type;
+		this.perVariant = perVariant;
+		this.perGene = perGene;
+		this.perSample = perSample;
 		this.jsonPath = jsonPath;
 		this.description = description;
 		this.annotation = annotation;
 		this.header = header;
 		this.source = source;
 		this.ordering = ordering;
-		this.category = category;
+		this.cat = category;
 		this.size = size;
 		this.alignment = alignment;
 		comparisonOps.add(ComparisonOperator.EQUAL);
@@ -365,7 +477,7 @@ public class Field implements Serializable, Comparable<Field> {
 			fieldClass = String.class;
 			comparisonOps.add(ComparisonOperator.CONTAINS);
 			comparisonOps.add(ComparisonOperator.DOESNOTCONTAINS);
-		}else if (type.toLowerCase().equals("double")){
+		}else if (type.toLowerCase().equals("double") || type.toLowerCase().equals("float") || type.toLowerCase().equals("decimal")){
 			fieldClass = Double.class;
 			comparisonOps.add(ComparisonOperator.GREATER);
 			comparisonOps.add(ComparisonOperator.GREATEROREQUAL);
@@ -375,7 +487,7 @@ public class Field implements Serializable, Comparable<Field> {
 			comparisonOps.add(ComparisonOperator.RANGE_IE);
 			comparisonOps.add(ComparisonOperator.RANGE_EI);
 			comparisonOps.add(ComparisonOperator.RANGE_EE);
-		}else if (type.toLowerCase().equals("text")){
+		}else if (type.toLowerCase().contains("text")){
 			fieldClass = String.class;
 			comparisonOps.add(ComparisonOperator.CONTAINS);
 			comparisonOps.add(ComparisonOperator.DOESNOTCONTAINS);
@@ -399,22 +511,13 @@ public class Field implements Serializable, Comparable<Field> {
 			comparisonOps.add(ComparisonOperator.CONTAINS);
 			comparisonOps.add(ComparisonOperator.DOESNOTCONTAINS);
 		}else if (type.toLowerCase().startsWith("enum(")){
+			//Order is important to catch the good enum
 			if (type.contains("Germline")){
 				fieldClass = SampleType.class;
-			}else if (type.contains(StructuralVariantType.LINE1.toString())){
-				fieldClass = StructuralVariantType.class;
-			}else if (type.contains("CDS")){
-				fieldClass = Effect.class;
-			}else if (type.contains(ImpactPrediction.DAMAGING.toString()) && type.contains(ImpactPrediction.TOLERATED.toString())){
-				fieldClass = ImpactPrediction.class;
-			}else if (type.contains(SplicingPrediction.AFFECTING_SPLICING.toString())){
-				fieldClass = SplicingPrediction.class;
-			}else if (type.contains(Aloft.DOMINANT.toString()) && type.contains(Aloft.RECESSIVE.toString())){
-				fieldClass = Aloft.class;
-			}else if (type.contains(FitCons.HIGHLY_SIGNIFICANT.toString())){
-				fieldClass = FitCons.class;
-			}else if (type.contains(TorrentEvaluation.NON_SIGNIFICANT.toString())){
-				fieldClass = TorrentEvaluation.class;
+			}else if (type.contains(SOVariantClass.complex_chromosomal_rearrangement.toString())){
+				fieldClass = SOVariantClass.class;
+			}else if (type.contains(Consequence.SPLICE_ACCEPTOR_VARIANT.toString())){
+				fieldClass = Consequence.class;
 			}else if (type.contains(Impact.MODIFIER.toString())){
 				fieldClass = Impact.class;
 			}else if (type.contains(Zygosity.Homozygous.toString())){
@@ -433,6 +536,34 @@ public class Field implements Serializable, Comparable<Field> {
 				fieldClass = Segregation.class;
 			}else if (type.contains(Reporting.NOT_CHECKED.toString()) && type.contains(Reporting.YES.toString())){
 				fieldClass = Reporting.class;
+			}else if (type.contains(StructuralVariantType.LINE1.toString())){
+				fieldClass = StructuralVariantType.class;
+			}else if (type.contains("CDS")){
+				fieldClass = Effect.class;
+			}else if (type.contains(ImpactPrediction.DAMAGING.toString()) && type.contains(ImpactPrediction.TOLERATED.toString())){
+				fieldClass = ImpactPrediction.class;
+			}else if (type.contains(Pathogenicity.Pathogenic.toString()) && type.contains(Pathogenicity.Benign.toString()) && type.contains(Pathogenicity.Uncertain_significance.toString())){
+				fieldClass = Pathogenicity.class;
+			}else if (type.contains(SplicingPrediction.AFFECTING_SPLICING.toString())){
+				fieldClass = SplicingPrediction.class;
+			}else if (type.contains(Aloft.DOMINANT.toString()) && type.contains(Aloft.RECESSIVE.toString())){
+				fieldClass = Aloft.class;
+			}else if (type.contains(FitCons.HIGHLY_SIGNIFICANT.toString())){
+				fieldClass = FitCons.class;
+			}else if (type.contains(GDI.High.toString()) && type.contains(GDI.Low.toString()) && type.contains(GDI.Medium.toString())){
+				fieldClass = GDI.class;
+			}else if (type.contains(Confidence.HIGH.toString()) && type.contains(Confidence.LOW.toString())){
+				fieldClass = Confidence.class;
+			}else if (type.contains(FeatureType.RegulatoryFeature.toString())){
+				fieldClass = FeatureType.class;
+			}else if (type.contains(Mane.MANE_Select.toString())){
+				fieldClass = Mane.class;
+			}else if (type.contains(Appris.A1.toString()) && type.contains(Appris.P1.toString())){
+				fieldClass = Appris.class;
+			}else if (type.contains(SplicingRegion.extended_acceptor.toString())){
+				fieldClass = SplicingRegion.class;
+			}else if (type.contains(SplicingSite.Acceptor_loss.toString()) && type.contains(SplicingSite.Donor_loss.toString())){
+				fieldClass = SplicingSite.class;
 			}else{
 				fieldClass = String.class;
 			}
@@ -460,11 +591,11 @@ public class Field implements Serializable, Comparable<Field> {
 		}
 	}
 
-	public Set<Analysis> getAnalyses() {
+	public Set<AnalysisFull> getAnalyses() {
 		return analyses;
 	}
 
-	public void addAnalysis(Analysis analysis) {
+	public void addAnalysis(AnalysisFull analysis) {
 		analyses.add(analysis);
 	}
 	
@@ -505,13 +636,13 @@ public class Field implements Serializable, Comparable<Field> {
 
 	public static Field getField(Results res) throws Exception {
 		String field = res.getString("field").toLowerCase();
-		String table = res.getString("table");
+		Suffix table = Suffix.valueOf(res.getString("table"));
 		Category category = Category.valueOf(res.getString("category"));
 		int size = fieldWidths.get(res.getString("size"));
 		int alignment = fieldAlignments.get(res.getString("alignment"));	
 		JSon json = JSon.valueOf(res.getString("json").toUpperCase());
 		Annotation annotation = Annotation.valueOf(res.getString("annotation_code").toUpperCase());
-		Field f = new Field(field, Schema.HIGHLANDER, table, res.getString("sql_datatype"), json, res.getString("description"), annotation, res.getString("annotation_header"), res.getString("source"), res.getInt("ordering"), category, size, alignment);
+		Field f = new Field(field, Schema.HIGHLANDER, table, res.getString("sql_datatype"), res.getBoolean("per_variant"), res.getBoolean("per_gene"), res.getBoolean("per_sample"), json, res.getString("description"), annotation, res.getString("annotation_header"), res.getString("source"), res.getInt("ordering"), category, size, alignment);
 		if (res.getString("tags") != null) {
 			for (String tag : res.getString("tags").split(",")) {
 				f.tags.add(Tag.valueOf(tag));
@@ -519,7 +650,7 @@ public class Field implements Serializable, Comparable<Field> {
 		}
 		if (res.getString("analyses") != null) {
 			for (String analysis : res.getString("analyses").split(",")) {
-				f.analyses.add(new Analysis(analysis));
+				f.analyses.add(Highlander.getAnalysis(analysis));
 			}
 		}
 		return f;
@@ -550,117 +681,25 @@ public class Field implements Serializable, Comparable<Field> {
 						+ "JOIN `field_categories` USING(`category`)  "
 						+ "LEFT JOIN `fields_tags` USING(`field`) "
 						+ "LEFT JOIN `fields_analyses` USING(`field`) "
-						+ "GROUP BY `field`, `table`, `sql_datatype`, `json`, `description`, `annotation_code`, `annotation_header`, `source`, `ordering`, `category`, `size`, `alignment` "
+						+ "GROUP BY `field`, `table`, `sql_datatype`, `per_variant`, `per_gene`, `per_sample`, `json`, `description`, `annotation_code`, `annotation_header`, `source`, `ordering`, `category`, `size`, `alignment` "
 						+ "ORDER BY `field_categories`.`ordering`, `fields`.`ordering` ASC"
 				)) {
 			while (res.next()){
 				String fieldname = res.getString("field").toLowerCase();
 				Field f = getField(res);
 				availableFields.add(f);
-				if (fieldname.equalsIgnoreCase("project_id") && project_id == null) project_id = f;
-				else if (fieldname.equalsIgnoreCase("individual") && individual == null) individual = f;
-				else if (fieldname.equalsIgnoreCase("sample") && sample == null) sample = f;
-				else if (fieldname.equalsIgnoreCase("pathology") && pathology == null) pathology = f;
-				else if (fieldname.equalsIgnoreCase("pathology_description") && pathology_description == null) pathology_description = f;
-				else if (fieldname.equalsIgnoreCase("population") && population == null) population = f;
-				else if (fieldname.equalsIgnoreCase("outsourcing") && outsourcing == null) outsourcing = f;
-				else if (fieldname.equalsIgnoreCase("platform") && platform == null) platform = f;
-				else if (fieldname.equalsIgnoreCase("run_label") && run_label == null) run_label = f;
-				else if (fieldname.equalsIgnoreCase("sample_type") && sample_type == null) sample_type = f;
-				else if (fieldname.equalsIgnoreCase("variant_sample_id") && variant_sample_id == null) variant_sample_id = f;
-				else if (fieldname.equalsIgnoreCase("variant_static_id") && variant_static_id == null) variant_static_id = f;
-				else if (fieldname.equalsIgnoreCase("variant_custom_id") && variant_custom_id == null) variant_custom_id = f;
-				else if (fieldname.equalsIgnoreCase("gene_id") && gene_id == null) gene_id = f;
-				else if (fieldname.equalsIgnoreCase("insert_date_sample") && insert_date_sample == null) insert_date_sample = f;
-				else if (fieldname.equalsIgnoreCase("insert_date_static") && insert_date_static == null) insert_date_static = f;
-				else if (fieldname.equalsIgnoreCase("insert_date_custom") && insert_date_custom == null) insert_date_custom = f;
-				else if (fieldname.equalsIgnoreCase("insert_date_gene") && insert_date_gene == null) insert_date_gene = f;
-				else if (fieldname.equalsIgnoreCase("chr") && chr == null) chr = f;
-				else if (fieldname.equalsIgnoreCase("pos") && pos == null) pos = f;
-				else if (fieldname.equalsIgnoreCase("length") && length == null) length = f;
-				else if (fieldname.equalsIgnoreCase("reference") && reference == null) reference = f;
-				else if (fieldname.equalsIgnoreCase("alternative") && alternative == null) alternative = f;
-				else if (fieldname.equalsIgnoreCase("variant_type") && variant_type == null) variant_type = f;
-				else if (fieldname.equalsIgnoreCase("num_genes") && num_genes == null) num_genes = f;
-				else if (fieldname.equalsIgnoreCase("gene_symbol") && gene_symbol == null) gene_symbol = f;
-				else if (fieldname.equalsIgnoreCase("protein_pos") && protein_pos == null) protein_pos = f;
-				else if (fieldname.equalsIgnoreCase("hgvs_dna") && hgvs_dna == null) hgvs_dna = f;
-				else if (fieldname.equalsIgnoreCase("hgvs_protein") && hgvs_protein == null) hgvs_protein = f;
-				else if (fieldname.equalsIgnoreCase("snpeff_other_transcripts") && snpeff_other_transcripts == null) snpeff_other_transcripts = f;
-				else if (fieldname.equalsIgnoreCase("dbsnp_id") && dbsnp_id == null) dbsnp_id = f;
-				else if (fieldname.equalsIgnoreCase("allelic_depth_ref") && allelic_depth_ref == null) allelic_depth_ref = f;
-				else if (fieldname.equalsIgnoreCase("allelic_depth_alt") && allelic_depth_alt == null) allelic_depth_alt = f;
-				else if (fieldname.equalsIgnoreCase("allelic_depth_proportion_ref") && allelic_depth_proportion_ref == null) allelic_depth_proportion_ref = f;
-				else if (fieldname.equalsIgnoreCase("allelic_depth_proportion_alt") && allelic_depth_proportion_alt == null) allelic_depth_proportion_alt = f;
-				else if (fieldname.equalsIgnoreCase("confidence") && confidence == null) confidence = f;
-				else if (fieldname.equalsIgnoreCase("filters") && filters == null) filters = f;
-				else if (fieldname.equalsIgnoreCase("zygosity") && zygosity == null) zygosity = f;
-				else if (fieldname.equalsIgnoreCase("genotype_likelihood_hom_ref") && genotype_likelihood_hom_ref == null) genotype_likelihood_hom_ref = f;
-				else if (fieldname.equalsIgnoreCase("genotype_likelihood_het") && genotype_likelihood_het == null) genotype_likelihood_het = f;
-				else if (fieldname.equalsIgnoreCase("genotype_likelihood_hom_alt") && genotype_likelihood_hom_alt == null) genotype_likelihood_hom_alt = f;
-				else if (fieldname.equalsIgnoreCase("read_depth") && read_depth == null) read_depth = f;
-				else if (fieldname.equalsIgnoreCase("allele_num") && allele_num == null) allele_num = f;
-				else if (fieldname.equalsIgnoreCase("snpeff_effect") && snpeff_effect == null) snpeff_effect = f;
-				else if (fieldname.equalsIgnoreCase("snpeff_all_effects") && snpeff_all_effects == null) snpeff_all_effects = f;
-				else if (fieldname.equalsIgnoreCase("snpeff_impact") && snpeff_impact == null) snpeff_impact = f;
-				else if (fieldname.equalsIgnoreCase("splicing_ada_pred") && splicing_ada_pred == null) splicing_ada_pred = f;
-				else if (fieldname.equalsIgnoreCase("splicing_rf_pred") && splicing_rf_pred == null) splicing_rf_pred = f;
-				else if (fieldname.equalsIgnoreCase("aloft_pred") && aloft_pred == null) aloft_pred = f;
-				else if (fieldname.equalsIgnoreCase("vest_score") && vest_score == null) vest_score = f;
-				else if (fieldname.equalsIgnoreCase("revel_score") && revel_score == null) revel_score = f;
-				else if (fieldname.equalsIgnoreCase("mvp_score") && mvp_score == null) mvp_score = f;
-				else if (fieldname.equalsIgnoreCase("mutpred_score") && mutpred_score == null) mutpred_score = f;
-				else if (fieldname.equalsIgnoreCase("cadd_phred") && cadd_phred == null) cadd_phred = f;
-				else if (fieldname.equalsIgnoreCase("consensus_prediction") && consensus_prediction == null) consensus_prediction = f;
-				else if (fieldname.equalsIgnoreCase("gene_ensembl") && gene_ensembl == null) gene_ensembl = f;
-				else if (fieldname.equalsIgnoreCase("transcript_ensembl") && transcript_ensembl == null) transcript_ensembl = f;
-				else if (fieldname.equalsIgnoreCase("transcript_uniprot_id") && transcript_uniprot_id == null) transcript_uniprot_id = f;
-				else if (fieldname.equalsIgnoreCase("transcript_refseq_prot") && transcript_refseq_prot == null) transcript_refseq_prot = f;
-				else if (fieldname.equalsIgnoreCase("transcript_refseq_mrna") && transcript_refseq_mrna == null) transcript_refseq_mrna = f;
-				else if (fieldname.equalsIgnoreCase("biotype") && biotype == null) biotype = f;
-				else if (fieldname.equalsIgnoreCase("gonl_ac") && gonl_ac == null) gonl_ac = f;
-				else if (fieldname.equalsIgnoreCase("gonl_af") && gonl_af == null) gonl_af = f;
-				else if (fieldname.equalsIgnoreCase("exac_ac") && exac_ac == null) exac_ac = f;
-				else if (fieldname.equalsIgnoreCase("exac_af") && exac_af == null) exac_af = f;
-				else if (fieldname.equalsIgnoreCase("exac_an") && exac_an == null) exac_an = f;
-				else if (fieldname.equalsIgnoreCase("gnomad_wes_af") && gnomad_wes_af == null) gnomad_wes_af = f;
-				else if (fieldname.equalsIgnoreCase("gnomad_wgs_af") && gnomad_wgs_af == null) gnomad_wgs_af = f;
-				else if (fieldname.equalsIgnoreCase("variant_of_interest") && variant_of_interest == null) variant_of_interest = f;
-				else if (fieldname.equalsIgnoreCase("variant_comments_private") && variant_comments_private == null) variant_comments_private = f;
-				else if (fieldname.equalsIgnoreCase("variant_comments_public") && variant_comments_public == null) variant_comments_public = f;
-				else if (fieldname.equalsIgnoreCase("gene_of_interest") && gene_of_interest == null) gene_of_interest = f;
-				else if (fieldname.equalsIgnoreCase("gene_comments_private") && gene_comments_private == null) gene_comments_private = f;
-				else if (fieldname.equalsIgnoreCase("gene_comments_public") && gene_comments_public == null) gene_comments_public = f;
-				else if (fieldname.equalsIgnoreCase("sample_of_interest") && sample_of_interest == null) sample_of_interest = f;
-				else if (fieldname.equalsIgnoreCase("sample_comments_private") && sample_comments_private == null) sample_comments_private = f;
-				else if (fieldname.equalsIgnoreCase("sample_comments_public") && sample_comments_public == null) sample_comments_public = f;
-				else if (fieldname.equalsIgnoreCase("evaluation") && evaluation == null) evaluation = f;
-				else if (fieldname.equalsIgnoreCase("evaluation_username") && evaluation_username == null) evaluation_username = f;
-				else if (fieldname.equalsIgnoreCase("evaluation_date") && evaluation_date == null) evaluation_date = f;
-				else if (fieldname.equalsIgnoreCase("num_evaluated_as_type_1") && num_evaluated_as_type_1 == null) num_evaluated_as_type_1 = f;
-				else if (fieldname.equalsIgnoreCase("num_evaluated_as_type_2") && num_evaluated_as_type_2 == null) num_evaluated_as_type_2 = f;
-				else if (fieldname.equalsIgnoreCase("num_evaluated_as_type_3") && num_evaluated_as_type_3 == null) num_evaluated_as_type_3 = f;
-				else if (fieldname.equalsIgnoreCase("num_evaluated_as_type_4") && num_evaluated_as_type_4 == null) num_evaluated_as_type_4 = f;
-				else if (fieldname.equalsIgnoreCase("num_evaluated_as_type_5") && num_evaluated_as_type_5 == null) num_evaluated_as_type_5 = f;
-				else if (fieldname.equalsIgnoreCase("check_insilico") && check_insilico == null) check_insilico = f;
-				else if (fieldname.equalsIgnoreCase("check_insilico_username") && check_insilico_username == null) check_insilico_username = f;
-				else if (fieldname.equalsIgnoreCase("check_insilico_date") && check_insilico_date == null) check_insilico_date = f;
-				else if (fieldname.equalsIgnoreCase("reporting") && reporting == null) reporting = f;
-				else if (fieldname.equalsIgnoreCase("reporting_username") && reporting_username == null) reporting_username = f;
-				else if (fieldname.equalsIgnoreCase("reporting_date") && reporting_date == null) reporting_date = f;
-				else if (fieldname.equalsIgnoreCase("check_validated_variant") && check_validated_variant == null) check_validated_variant = f;
-				else if (fieldname.equalsIgnoreCase("check_validated_variant_username") && check_validated_variant_username == null) check_validated_variant_username = f;
-				else if (fieldname.equalsIgnoreCase("check_validated_variant_date") && check_validated_variant_date == null) check_validated_variant_date = f;
-				else if (fieldname.equalsIgnoreCase("check_somatic_variant") && check_somatic_variant == null) check_somatic_variant = f;
-				else if (fieldname.equalsIgnoreCase("check_somatic_variant_username") && check_somatic_variant_username == null) check_somatic_variant_username = f;
-				else if (fieldname.equalsIgnoreCase("check_somatic_variant_date") && check_somatic_variant_date == null) check_somatic_variant_date = f;
-				else if (fieldname.equalsIgnoreCase("check_segregation") && check_segregation == null) check_segregation = f;
-				else if (fieldname.equalsIgnoreCase("check_segregation_username") && check_segregation_username == null) check_segregation_username = f;
-				else if (fieldname.equalsIgnoreCase("check_segregation_date") && check_segregation_date == null) check_segregation_date = f;
-				else if (fieldname.equalsIgnoreCase("evaluation_comments") && evaluation_comments == null) evaluation_comments = f;
-				else if (fieldname.equalsIgnoreCase("evaluation_comments_username") && evaluation_comments_username == null) evaluation_comments_username = f;
-				else if (fieldname.equalsIgnoreCase("evaluation_comments_date") && evaluation_comments_date == null) evaluation_comments_date = f;
-				else if (fieldname.equalsIgnoreCase("history") && history == null) history = f;
+				/* 
+				 * Assignment of static variables for the most commonly used fields, so they can be easily referenced in the code (e.g.: project_id, individual, sample, ...)
+				 * Using reflection to avoid a long if/else chain for all fields, and to avoid having to update this list every time a new field is added to the database
+				 */
+				try {
+					java.lang.reflect.Field staticRef = Field.class.getDeclaredField(fieldname);
+					if (staticRef.getType() == Field.class && staticRef.get(null) == null) {
+						staticRef.set(null, f);
+					}
+				} catch (NoSuchFieldException e) {
+					// This DB field does not have a dedicated static variable, it's normal
+				}
 			}
 		}
 	}
@@ -733,9 +772,9 @@ public class Field implements Serializable, Comparable<Field> {
 					"UPDATE `fields_tags` SET " +
 							"`field` = '"+Highlander.getDB().format(Schema.HIGHLANDER, newName)+"' " +
 							"WHERE `field` = '"+getName()+"'");
-			for (Analysis analysis : analyses) {
-			Highlander.getDB().update(Schema.HIGHLANDER, 
-					"ALTER TABLE `"+analysis.getTableCustomAnnotations()+"` "
+			for (AnalysisFull analysis : analyses) {
+				Highlander.getDB().update(Schema.HIGHLANDER, 
+					"ALTER TABLE "+(isPerSample() ? Table.quoted(Suffix._custom_annotations_varsamples, analysis) : Table.quoted(Suffix._custom_annotations_vargenes, analysis))+" "
 							+ "CHANGE `"+getName()+"` `"+Highlander.getDB().format(Schema.HIGHLANDER, newName)+"` "+getSqlDatatype()+" DEFAULT NULL");
 			}
 			this.name = newName;
@@ -767,7 +806,7 @@ public class Field implements Serializable, Comparable<Field> {
 	}
 
 	public void setCategory(Category category) {
-		this.category = category;
+		this.cat = category;
 	}
 
 	public void setOrdering(int ordering) {
@@ -790,11 +829,23 @@ public class Field implements Serializable, Comparable<Field> {
 		this.alignment = fieldAlignments.get(alignment);
 	}
 	
+	public void setPerVariant(boolean perVariant) {
+		this.perVariant = perVariant;
+	}
+	
+	public void setPerGene(boolean perGene) {
+		this.perGene = perGene;
+	}
+	
+	public void setPerSample(boolean perSample) {
+		this.perSample = perSample;
+	}
+	
 	public void setJsonPath(JSon jsonPath) {
 		this.jsonPath = jsonPath;
 	}
 
-	public void setTableSuffix(String tableSuffix) {
+	public void setTableSuffix(Suffix tableSuffix) {
 		this.tableSuffix = tableSuffix;
 	}
 	
@@ -827,11 +878,14 @@ public class Field implements Serializable, Comparable<Field> {
 			}
 			Highlander.getDB().update(Schema.HIGHLANDER, 
 					"INSERT INTO `fields` "
-					+ "(`field`,`table`,`sql_datatype`,`json`,`description`,`annotation_code`,`annotation_header`,`source`,`ordering`,`category`,`size`,`alignment`) "
+					+ "(`field`,`table`,`sql_datatype`,`per_variant`,`per_gene`,`per_sample`,`json`,`description`,`annotation_code`,`annotation_header`,`source`,`ordering`,`category`,`size`,`alignment`) "
 					+ "VALUES ("
 					+ "'"+Highlander.getDB().format(Schema.HIGHLANDER, getName())+"', "
-					+ "'"+Highlander.getDB().format(Schema.HIGHLANDER, getTableSuffix())+"', "
+					+ "'"+Highlander.getDB().format(Schema.HIGHLANDER, getTableSuffix().toString())+"', "
 					+ "'"+Highlander.getDB().format(Schema.HIGHLANDER, getSqlDatatype())+"', "
+					+ ((isPerVariant())?"TRUE":"FALSE")+", "
+					+ ((isPerGene())?"TRUE":"FALSE")+", "
+					+ ((isPerSample())?"TRUE":"FALSE")+", "
 					+ "'"+getJSonPath()+"', "
 					+ "'"+Highlander.getDB().format(Schema.HIGHLANDER, getDescription())+"', "
 					+ "'"+getAnnotationCode()+"', "
@@ -866,8 +920,11 @@ public class Field implements Serializable, Comparable<Field> {
 		}
 		Highlander.getDB().update(Schema.HIGHLANDER, 
 				"UPDATE `fields` SET " +
-				"`table` = '"+Highlander.getDB().format(Schema.HIGHLANDER, getTableSuffix())+"', " +
+				"`table` = '"+Highlander.getDB().format(Schema.HIGHLANDER, getTableSuffix().toString())+"', " +
 				"`sql_datatype` = '"+Highlander.getDB().format(Schema.HIGHLANDER, getSqlDatatype())+"', " +
+				"`per_variant` = "+((isPerVariant())?"TRUE":"FALSE")+", " +
+				"`per_gene` = "+((isPerGene())?"TRUE":"FALSE")+", " +
+				"`per_sample` = "+((isPerSample())?"TRUE":"FALSE")+", " +
 				"`json` = '"+getJSonPath()+"', " +
 				"`description` = '"+Highlander.getDB().format(Schema.HIGHLANDER, getDescription())+"', " +
 				"`annotation_code` = '"+getAnnotationCode()+"', " +
@@ -891,10 +948,10 @@ public class Field implements Serializable, Comparable<Field> {
 	}
 	
 	public void delete() throws Exception {
-		for (Analysis analysis : analyses) {
-			Highlander.getDB().update(Schema.HIGHLANDER, "ALTER TABLE `"+analysis.getTableCustomAnnotations()+"` DROP COLUMN `"+getName()+"`");
+		for (AnalysisFull analysis : analyses) {
+			Highlander.getDB().update(Schema.HIGHLANDER, "ALTER TABLE "+(isPerSample() ? Table.quoted(Suffix._custom_annotations_varsamples, analysis) : Table.quoted(Suffix._custom_annotations_vargenes, analysis))+" DROP COLUMN `"+getName()+"`");
 		}
-		Highlander.getDB().update(Schema.HIGHLANDER, "DELETE FROM `fields` WHERE `field` = '"+getName()+"'");
+		Highlander.getDB().update(Schema.HIGHLANDER, "DELETE "+Table.from(Suffix.fields)+" WHERE `"+Field.field+"` = '"+getName()+"'");
 	}
 	
 	public String getName() {
@@ -913,8 +970,12 @@ public class Field implements Serializable, Comparable<Field> {
 	 * @param queryHasJoinON set to true if the query has JOIN ... ON in its FROM clause
 	 * @return the name of the field usable in an SQL query
 	 */
-	public String getQueryWhereName(Analysis analysis, boolean queryHasJoinON) {
+	public String getQueryWhereName(AnalysisFull analysis, boolean queryHasJoinON) {
 		switch(name.toLowerCase()) {
+		case "reference":
+			return "`ref`.`sequence`";
+		case "alternative":
+			return "`alt`.`sequence`";
 		case "variant_comments_public":
 			return "`"+getTable(analysis)+"_public`.`variant_comments`";
 		case "variant_comments_private":
@@ -928,16 +989,12 @@ public class Field implements Serializable, Comparable<Field> {
 		case "sample_comments_private":
 			return "`"+getTable(analysis)+"`.`sample_comments`";
 		default:
-			if (queryHasJoinON && 
-					(   isForeignKey(analysis.getTableUserAnnotationsVariants())	|| 
-							isForeignKey(analysis.getTableUserAnnotationsSamples()) || 
-							isForeignKey(analysis.getTableUserAnnotationsGenes())		)
-					) {				
-				return "`"+analysis.getTableSampleAnnotations()+"`.`"+name+"`";
+			if (queryHasJoinON && isKey()) {
+				return "`"+getTable(analysis)+"`.`"+name+"`";
 			}else if (queryHasJoinON && 
-					(		getTableSuffix().equals("_user_annotations_variants") ||
-							getTableSuffix().equals("_user_annotations_genes") ||
-							getTableSuffix().equals("_user_annotations_samples") )
+					(		getTableSuffix() == Suffix._user_annotations_variants ||
+							getTableSuffix() == Suffix._user_annotations_genes ||
+							getTableSuffix() == Suffix.user_annotations_samples )
 					) {				
 				return "`"+getTable(analysis)+"`.`"+name+"`";
 			}else {
@@ -958,8 +1015,12 @@ public class Field implements Serializable, Comparable<Field> {
 	 * @param queryHasJoinON set to true if the query has JOIN ... ON in its FROM clause
 	 * @return the name of the field usable in an SQL query
 	 */
-	public String getQuerySelectName(Analysis analysis, boolean queryHasJoinON) {
+	public String getQuerySelectName(AnalysisFull analysis, boolean queryHasJoinON) {
 		switch(name.toLowerCase()) {
+		case "reference":
+			return "`ref`.`sequence` as `"+name+"`";
+		case "alternative":
+			return "`alt`.`sequence` as `"+name+"`";
 		case "variant_comments_public":
 			return "IF(`"+getTable(analysis)+"_public`.`variant_comments` IS NULL, '', `"+getTable(analysis)+"_public`.`variant_comments`) as `"+name+"`";
 		case "variant_comments_private":
@@ -975,18 +1036,14 @@ public class Field implements Serializable, Comparable<Field> {
 		default:
 			if (getDefaultValue() != null && !name.toLowerCase().equals("gene_symbol")) {
 				return "IF(`"+getTable(analysis)+"`.`"+name+"` IS NULL, '"+getDefaultValue()+"', `"+getTable(analysis)+"`.`"+name+"`) as `"+name+"`";
+			}else if (isKey()) {
+				return "`"+getTable(analysis)+"`.`"+name+"` as `"+name+"`";
 			}else if (queryHasJoinON && 
-					(   isForeignKey(analysis.getTableUserAnnotationsVariants())	|| 
-							isForeignKey(analysis.getTableUserAnnotationsSamples()) || 
-							isForeignKey(analysis.getTableUserAnnotationsGenes())		)
+					(		getTableSuffix() == Suffix._user_annotations_variants ||
+							getTableSuffix() == Suffix._user_annotations_genes ||
+							getTableSuffix() == Suffix.user_annotations_samples )
 					) {				
-				return "`"+analysis.getTableSampleAnnotations()+"`.`"+name+"`";
-			}else if (queryHasJoinON && 
-					(		getTableSuffix().equals("_user_annotations_variants") ||
-							getTableSuffix().equals("_user_annotations_genes") ||
-							getTableSuffix().equals("_user_annotations_samples") )
-					) {				
-				return "`"+getTable(analysis)+"`.`"+name+"`";
+				return "`"+getTable(analysis)+"`.`"+name+"` as `"+name+"`";
 			}else {
 				return "`"+name+"`";
 			}
@@ -1027,14 +1084,37 @@ public class Field implements Serializable, Comparable<Field> {
 		return schema;
 	}
 
-	public String getTableSuffix() {
+	public Suffix getTableSuffix() {
 		return tableSuffix;
 	}
 
-	public String getTable(Analysis analysis) {
-		return (tableSuffix.startsWith("_")) ? analysis + tableSuffix : tableSuffix;
+	public String getTable(Reference reference) throws Exception {
+		return switch(tableSuffix.getLevel()) {
+		case GENERAL -> tableSuffix.toString();
+		case REFERENCE -> "all_" + reference.getName() + tableSuffix;
+		case ANALYSIS -> throw new Exception("This method is only for general and reference tables. For analysis specific tables, please use the corresponding method.");
+		};
+	}
+	
+	public String getTable(AnalysisFull analysis) {
+		return switch(tableSuffix.getLevel()) {
+		case GENERAL -> tableSuffix.toString();
+		case REFERENCE -> "all_" + analysis.getReference().getName() + tableSuffix;
+		case ANALYSIS -> analysis + tableSuffix.toString();
+		};
 	}
 
+	/**
+	 * Return true if this field is a primary key for the given table (or table suffix) with auto-increment.
+	 * 
+	 * @param table
+	 * @return
+	 */
+	public boolean isAutoPrimaryKey(Suffix table) {
+		String f = table.getPrimaryKey();
+		return f != null && f.equalsIgnoreCase(name) && !table.isPrimaryKeyForeign();
+	}
+	
 	/**
 	 * Return true if this field is a foreign key for the given table (or table suffix).
 	 * Some fields are present in multiple tables, but {@link #getTable() getTable} method only gives the main table.
@@ -1042,48 +1122,138 @@ public class Field implements Serializable, Comparable<Field> {
 	 * @param table
 	 * @return
 	 */
-	public boolean isForeignKey(String table) {
+	public boolean isForeignKey(Suffix table) {
 		switch(name) {
-		//Fields from _static_annotations
-		case "chr":
-		case "pos":
-		case "length":
-		case "reference":
-		case "alternative":
-			if (table.endsWith("_sample_annotations") ||
-					table.endsWith("_custom_annotations") ||
-					table.endsWith("_allele_frequencies") ||
-					table.endsWith("_allele_frequencies_per_pathology") ||
-					table.endsWith("_user_annotations_evaluations") ||
-					table.endsWith("_user_annotations_num_evaluations") ||
-					table.endsWith("_user_annotations_variants")
-					) {
-				return true;
-			}
-			return false;
-		//Fields from _gene_annotations
-		case "gene_symbol":
-			if (table.endsWith("_sample_annotations") ||
-					table.endsWith("_static_annotations") ||
-					table.endsWith("_custom_annotations") ||
-					table.endsWith("_user_annotations_evaluations") ||
-					table.endsWith("_user_annotations_num_evaluations") ||
-					table.endsWith("_user_annotations_variants") ||
-					table.endsWith("_user_annotations_genes")
-					) {
-				return true;
-			}
-			return false;
-		//Fields from projects
 		case "project_id":
-			if (table.endsWith("_sample_annotations") ||
-					table.endsWith("_custom_annotations") ||
-					table.endsWith("_user_annotations_num_evaluations") ||
-					table.endsWith("_user_annotations_samples")
-					) {
-				return true;
-			}
+			return (
+					table == Suffix._variant_samples ||
+					table == Suffix._variant_genes_samples ||
+					table == Suffix.user_annotations_samples ||
+					table == Suffix.projects_info ||
+					table == Suffix.projects_analyses ||
+					table == Suffix.projects_users );
+		case "gene_id":
+			return (
+					table == Suffix._variant_genes ||
+					table == Suffix._variant_genes_samples ||
+					table == Suffix._gene_annotations_others ||
+					table == Suffix._gene_annotations_scores ||
+					table == Suffix._gene_annotations_expression ||
+					table == Suffix._gene_annotations_texts ||
+					table == Suffix._user_annotations_genes );
+		case "variant_id":
+			return (
+					table == Suffix._variant_genes ||
+					table == Suffix._variant_samples ||
+					table == Suffix._variant_genes_samples ||
+					table == Suffix._static_annotations_conservation ||
+					table == Suffix._static_annotations_gnomadg ||
+					table == Suffix._static_annotations_gnomade ||
+					table == Suffix._static_annotations_freq ||
+					table == Suffix._allele_frequencies ||
+					table == Suffix._allele_frequencies_per_pathology );
+		case "variant_gene_id":
+			return (
+					table == Suffix._static_annotations_ids ||
+					table == Suffix._static_annotations_clinvar ||
+					table == Suffix._static_annotations_preds ||
+					table == Suffix._static_annotations_scores ||
+					table == Suffix._static_annotations_splicing ||
+					table == Suffix._static_annotations_strings ||
+					table == Suffix._static_annotations_texts ||
+					table == Suffix._static_annotations_topo ||
+					table == Suffix._custom_annotations_vargenes ||
+					table == Suffix._user_annotations_variants ||
+					table == Suffix._user_annotations_num_evaluations );
+		case "variant_project_id":
+			return (
+					table == Suffix._sample_annotations ||
+					table == Suffix._custom_annotations_varsamples );
+		case "variant_gene_project_id":
+			return (
+					table == Suffix._user_annotations_evaluations );
+		case "chr_id":
+			return (
+					table == Suffix._variants ||
+					table == Suffix._genes );
+		case "allele_id":
 			return false;
+		case "analysis":
+			return (
+					table == Suffix.fields_analyses ||
+					table == Suffix.users_data ||
+					table == Suffix.reports ||
+					table == Suffix.projects_analyses );
+		case "category":
+			return (
+					table == Suffix.fields );
+		case "field":
+			return (
+					table == Suffix._possible_values ||
+					table == Suffix.fields_analyses ||
+					table == Suffix.fields_tags );
+		case "pathology_id":
+			return (
+					table == Suffix._allele_frequencies_per_pathology ||
+					table == Suffix.projects );
+		case "population_id":
+			return (
+					table == Suffix.projects );
+		case "username":
+			return (
+					table == Suffix._user_annotations_variants ||
+					table == Suffix._user_annotations_genes ||
+					table == Suffix.user_annotations_samples ||
+					table == Suffix.projects_users ||
+					table == Suffix.users_data );
+		case "tag":
+			return false;
+		case "region_id":
+			return (
+					table == Suffix._coverage );
+		default:
+			return false;
+		}
+	}
+	
+	/**
+	 * Return true if this field is a primay key or a foreign key for the any table.
+	 * 
+	 * @param table
+	 * @return
+	 */
+	public boolean isKey() {
+		switch(name) {
+		case "project_id":
+		case "gene_id":
+		case "variant_id":
+		case "variant_gene_id":
+		case "variant_project_id":
+		case "variant_gene_project_id":
+		case "chr_id":
+		case "allele_id":
+		case "ref_allele_id":
+		case "alt_allele_id":
+		case "analysis":
+		case "category":
+		case "field":
+		case "pathology_id":
+		case "population_id":
+		case "username":
+		case "tag":
+		case "region_id":
+			return true;
+		default:
+			return false;
+		}
+	}
+	
+	public boolean isExcludedFromAvailableFields() {
+		if (isKey()) return true;
+		switch(name) {
+		case "sequence":
+		case "sequence_md5":
+			return true;
 		default:
 			return false;
 		}
@@ -1099,10 +1269,10 @@ public class Field implements Serializable, Comparable<Field> {
 	 */
 	public boolean isSampleRelated() {
 		boolean isRelated = false;
-		if (tableSuffix.equals("projects")
-				|| tableSuffix.equals("pathologies")
-				|| tableSuffix.equals("populations")
-				|| tableSuffix.equals("_user_annotations_samples")
+		if (tableSuffix == Suffix.projects
+				|| tableSuffix == Suffix.pathologies
+				|| tableSuffix == Suffix.populations
+				|| tableSuffix == Suffix.user_annotations_samples
 				) {
 			isRelated = true;
 		}
@@ -1111,6 +1281,18 @@ public class Field implements Serializable, Comparable<Field> {
 	
 	public String getSqlDatatype() {
 		return sqlDatatype;
+	}
+	
+	public boolean isPerVariant() {
+		return perVariant;
+	}
+	
+	public boolean isPerGene() {
+		return perGene;
+	}
+	
+	public boolean isPerSample() {
+		return perSample;
 	}
 	
 	public JSon getJSonPath() {
@@ -1134,21 +1316,61 @@ public class Field implements Serializable, Comparable<Field> {
 		return header.split("&")[0].split("\\|");
 	}
 	
+	public String getAnnotationHeaderColumn() {
+		String[] headers = getAnnotationHeaders();
+		return headers[headers.length-1];
+	}
+	
+	public boolean isVEPAnnotation() {
+		if (header == null || header.length() == 0) return false;
+		return header.startsWith("INFO|CSQ|");
+	}
+	
+	public String getVEPAnnotationHeader() {
+		if (!isVEPAnnotation()) return null;
+		return header.split("&")[0].split("\\|")[2];
+	}
+	
 	/**
 	 * Some annotations can contain multiple values, depending on another specific field.
 	 * For example, in dbNSFP, the column FATHMM_score contains multiple scores separated by ";", corresponding to the column Ensembl_proteinid.
+	 * The annotation header is then like "FATHMM_score&;Ensembl_proteinid", where the first part is the field name, the second part is the separator, and the third part is the field used to distinguish multiple entries.
 	 * 
 	 * @return true if this field can contain multiple entries in the annotation source 
 	 */
 	public boolean hasMultipleAnnotations() {
 		if (header == null || header.length() == 0) return false;
 		if (header.split("&").length == 1) return false;
-		return true;
+		return header.split("&")[1].length() > 2;
+	}
+	
+	/**
+	 * Some annotations can contain multiple values, and the maximum amongst them must be selected.
+	 * 
+	 * @return
+	 */
+	public boolean hasMaxAnnotations() {
+		if (!hasMultipleAnnotations()) return false;
+		return header.split("&")[1].substring(1).equalsIgnoreCase("MAX");
+	}
+	
+	/**
+	 * Some annotations must be splitted in multiple fields.
+	 * For example, in VEP, the CSQ of Condel is like "deleterious(0.919)", which should be splitted in fields condel_pred and condel_score.
+	 * The annotation header is then like "INFO|CSQ|Condel&(1" for condel_pred and "INFO|CSQ|Condel&(2" for condel_score.
+	 * 
+	 * @return true if this field must be splitted in multiple fields in the annotation source
+	 */
+	public boolean hasSplittedAnnotations() {
+		if (header == null || header.length() == 0) return false;
+		if (header.split("&").length == 1) return false;
+		return header.split("&")[1].length() == 2;
 	}
 
 	/**
 	 * The annotation contains multiple values, depending on another specific field.
 	 * For example, in dbNSFP, the column FATHMM_score contains multiple scores separated by ";", corresponding to the column Ensembl_proteinid.
+	 * The annotation header is then like "FATHMM_score&;Ensembl_proteinid", where the first part is the field name, the second part is the separator, and the third part is the field used to distinguish multiple entries.
 	 * In that case this method would return "Ensembl_proteinid". 
 	 * 
 	 * @return the field used to distinguish multiple entries, or NULL if it's a single entry field.
@@ -1159,14 +1381,42 @@ public class Field implements Serializable, Comparable<Field> {
 	}
 	
 	/**
+	 * The annotation must be splitted in multiple fields.
+	 * For example, in VEP, the CSQ of Condel is like "deleterious(0.919)", which should be splitted in fields condel_pred and condel_score.
+	 * The annotation header is then like "INFO|CSQ|Condel&(1" for condel_pred and "INFO|CSQ|Condel&(2" for condel_score.
+	 * In that case this method would return "1" for condel_pred and "2" for condel_score.
+	 * 
+	 * @return the position of the value in the splitted annotation, or -1 if it's a single field.
+	 */
+	public int getSplittedAnnotationsPosition() {
+		if (!hasSplittedAnnotations()) return -1;
+		return Integer.parseInt(header.split("&")[1].substring(1));							
+	}
+	
+	/**
 	 * The annotation contains multiple values, depending on another specific field.
 	 * For example, in dbNSFP, the column FATHMM_score contains multiple scores separated by ";", corresponding to the column Ensembl_proteinid.
+	 * The annotation header is then like "FATHMM_score&;Ensembl_proteinid", where the first part is the field name, the second part is the separator, and the third part is the field used to distinguish multiple entries.
 	 * In that case this method would return ";". 
 	 * 
 	 * @return the separator used to distinguish multiple entries, or NULL if it's a single entry field..
 	 */
 	public String getMultipleAnnotationsSeparator() {
 		if (!hasMultipleAnnotations()) return null;
+		if (isVEPAnnotation() && getAnnotationCode() == Annotation.VCF) return "&"; //VEP replace any separator by "&" in the VCF INFO field
+		return header.split("&")[1].substring(0,1);		
+	}
+	
+	/**
+	 * The annotation must be splitted in multiple fields.
+	 * For example, in VEP, the CSQ of Condel is like "deleterious(0.919)", which should be splitted in fields condel_pred and condel_score.
+	 * The annotation header is then like "INFO|CSQ|Condel&(1" for condel_pred and "INFO|CSQ|Condel&(2" for condel_score.
+	 * In that case this method would return "(".
+	 * 
+	 * @return the separator used to split the annotation in multiple fields, or NULL if it's a single field.
+	 */
+	public String getSplittedAnnotationsSeparator() {
+		if (!hasSplittedAnnotations()) return null;
 		return header.split("&")[1].substring(0,1);		
 	}
 	
@@ -1220,11 +1470,11 @@ public class Field implements Serializable, Comparable<Field> {
 		if (improvedSource.equalsIgnoreCase("ensembl") && Highlander.getCurrentAnalysis() != null) {
 			improvedSource = improvedSource + " " + Highlander.getCurrentAnalysis().getReference().getEnsemblVersion();
 		}
-		if (this == snpeff_effect || this == snpeff_all_effects) {
+		if (this == consequence) {
 			StringBuilder table = new StringBuilder();
-			table.append("<tr><td><b>Effect</b></td><td><b>Sequence Ontology</b></td><td><b>Impact</b></td><td><b>Consensus prediction</b></td><td><b>Description</b></td></tr>");
-			for (Effect eff : SNPEffect.Effect.values()) {
-				table.append("<tr><td>"+eff.toString()+"</td><td>"+eff.getSequenceOntology()+"</td><td>"+eff.getImpact()+"</td><td style=\"text-align: center;\">"+eff.getConsensusPredictionStartingValue()+"</td><td>"+eff.getNote()+"</td></tr>");
+			table.append("<tr><td><b>Sequence Ontology</b></td><td><b>Impact</b></td><td><b>Consensus prediction</b></td><td><b>Description</b></td></tr>");
+			for (Consequence csq : Consequence.values()) {
+				table.append("<tr><td>"+csq.getDisplayTerm()+"</td><td>"+csq.getImpact()+"</td><td style=\"text-align: center;\">"+csq.getConsensusPredictionStartingValue()+"</td><td>"+csq.getDescription()+"</td></tr>");
 			}
 			return "<html><BODY style=\"font-family: Verdana; font-size: 7px; \"><b>["+getName()+"]</b><br>"+
 					"<table border=0 cellspacing=0>"+table.toString()+"</table>"+
@@ -1263,7 +1513,7 @@ public class Field implements Serializable, Comparable<Field> {
 	}
 
 	public Category getCategory(){
-		return category;
+		return cat;
 	}
 
 	public int getSize(){
@@ -1286,12 +1536,12 @@ public class Field implements Serializable, Comparable<Field> {
 		return ordering;
 	}
 
-	public boolean hasPossibleValues(HighlanderDatabase DB, Analysis analysis){
+	public boolean hasPossibleValues(HighlanderDatabase DB, AnalysisFull analysis){
 		boolean has = false;
 		try{
 			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT * FROM " + analysis.getFromPossibleValues() 
-					+ "WHERE `field` = '"+getName()+"' LIMIT 1")) {
+					"SELECT * " + Table.from(Suffix._possible_values, analysis) 
+					+ "WHERE `"+Field.field+"` = '"+getName()+"' LIMIT 1")) {
 				if (res.next()){
 					has = true;
 				}

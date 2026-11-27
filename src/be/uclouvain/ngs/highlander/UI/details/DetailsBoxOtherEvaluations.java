@@ -40,6 +40,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.swing.JLabel;
 import javax.swing.JTable;
@@ -62,6 +64,9 @@ import be.uclouvain.ngs.highlander.database.Field.Segregation;
 import be.uclouvain.ngs.highlander.database.Field.Validation;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 /**
@@ -80,8 +85,8 @@ public class DetailsBoxOtherEvaluations extends DetailsBox {
 	Map<String, Set<String>> map;
 	private JTable table;
 	
-	public DetailsBoxOtherEvaluations(int variantId, DetailsPanel mainPanel, boolean detailled){
-		this.variantSampleId = variantId;
+	public DetailsBoxOtherEvaluations(VariantIds variantIds, DetailsPanel mainPanel, boolean detailled){
+		this.variantIds = variantIds;
 		this.mainPanel = mainPanel;
 		this.detailled = detailled;
 		boolean visible = mainPanel.isBoxVisible(getTitle());						
@@ -112,137 +117,115 @@ public class DetailsBoxOtherEvaluations extends DetailsBox {
 	protected void loadDetails(){
 		try{
 			AnalysisFull analysis = Highlander.getCurrentAnalysis();
-			String chr = "";
-			int pos = 0;
-			int length = 0;
-			String reference = "";
-			String alternative = "";
-			String gene_symbol = "";
+			map = new TreeMap<>();
+			Map<String, Map<String, Integer>> count = new TreeMap<>();
+			Map<Field,String> values = new HashMap<Field, String>();
+			int total = 0;
+			values.put(Field.evaluation, null);
+			values.put(Field.check_insilico, null);
+			values.put(Field.reporting, null);
+			values.put(Field.check_validated_variant, null);
+			values.put(Field.check_somatic_variant, null);
+			values.put(Field.check_segregation, null);
+			values.put(Field.evaluation_comments, null);
 			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT chr, pos, length, reference, alternative, gene_symbol "
-					+ "FROM " + analysis.getFromSampleAnnotations() 
-					+ "WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" = " + variantSampleId)){
-				if (res.next()){
-					chr = res.getString("chr");
-					pos = res.getInt("pos");
-					length = res.getInt("length");
-					reference = res.getString("reference");
-					alternative = res.getString("alternative");
-					gene_symbol = res.getString("gene_symbol");
-				}
-			}
-			if (pos >= 0){
-				map = new TreeMap<>();
-				Map<String, Map<String, Integer>> count = new TreeMap<>();
-				Map<Field,String> values = new HashMap<Field, String>();
-				int total = 0;
-				values.put(Field.evaluation, null);
-				values.put(Field.check_insilico, null);
-				values.put(Field.reporting, null);
-				values.put(Field.check_validated_variant, null);
-				values.put(Field.check_somatic_variant, null);
-				values.put(Field.check_segregation, null);
-				values.put(Field.evaluation_comments, null);
-				try (Results res = DB.select(Schema.HIGHLANDER, 
-						"SELECT "
-								+ Field.evaluation.getQuerySelectName(analysis, false)+", "+Field.evaluation_username.getQuerySelectName(analysis, false)+", "+Field.evaluation_date.getQuerySelectName(analysis, false)+", "
-								+ Field.check_insilico.getQuerySelectName(analysis, false)+", "+Field.check_insilico_username.getQuerySelectName(analysis, false)+", "+Field.check_insilico_date.getQuerySelectName(analysis, false)+", "
-								+ Field.reporting.getQuerySelectName(analysis, false)+", "+Field.reporting_username.getQuerySelectName(analysis, false)+", "+Field.reporting_date.getQuerySelectName(analysis, false)+", "
-								+ Field.check_validated_variant.getQuerySelectName(analysis, false)+", "+Field.check_validated_variant_username.getQuerySelectName(analysis, false)+", "+Field.check_validated_variant_date.getQuerySelectName(analysis, false)+", "
-								+ Field.check_somatic_variant.getQuerySelectName(analysis, false)+", "+Field.check_somatic_variant_username.getQuerySelectName(analysis, false)+", "+Field.check_somatic_variant_date.getQuerySelectName(analysis, false)+", "
-								+ Field.check_segregation.getQuerySelectName(analysis, false)+", "+Field.check_segregation_username.getQuerySelectName(analysis, false)+", "+Field.check_segregation_date.getQuerySelectName(analysis, false)+", "
-								+ Field.evaluation_comments.getQuerySelectName(analysis, false)+", "+Field.evaluation_comments_username.getQuerySelectName(analysis, false)+", "+Field.evaluation_comments_date.getQuerySelectName(analysis, false)+", "
-								+ Field.sample.getQuerySelectName(analysis, false)+" "
-								+	"FROM " + analysis.getFromSampleAnnotations()
-								+ analysis.getJoinProjects()
-								+ analysis.getJoinUserAnnotationsEvaluations()
-								+ "WHERE `chr` = '"+chr+"' AND `pos` = "+pos+" AND `length` = "+length+" AND "
-								+ "`reference` = '"+reference+"' AND `alternative` = '"+alternative+"' AND `gene_symbol` = '"+gene_symbol+"'"
-						)){
-					while (res.next()){
-						total++;
-						String val_sample = res.getString(Field.sample.getName());
-						for (Field field : values.keySet()) {
-							if (field == Field.evaluation) {
-								String val_evaluation = res.getString(Field.evaluation.getName());
-								if (val_evaluation.equals("0")) val_evaluation = "Evaluation - Not evaluated";
-								if (val_evaluation.equals("1")) val_evaluation = "Evaluation - Type I";
-								if (val_evaluation.equals("2")) val_evaluation = "Evaluation - Type II";
-								if (val_evaluation.equals("3")) val_evaluation = "Evaluation - Type III";
-								if (val_evaluation.equals("4")) val_evaluation = "Evaluation - Type IV";
-								if (val_evaluation.equals("5")) val_evaluation = "Evaluation - Type V";
-								values.put(field, val_evaluation);
-							}else if (field == Field.check_insilico) {
-								values.put(field, "Check insilico - " + res.getString(Field.check_insilico.getName()));
-							}else if (field == Field.reporting) {
-								values.put(field, "Reporting - " + res.getString(Field.reporting.getName()));
-							}else if (field == Field.check_validated_variant) {
-								values.put(field, "Validation - " + res.getString(Field.check_validated_variant.getName()));
-							}else if (field == Field.check_somatic_variant) {
-								values.put(field, "Mosaicism - " + res.getString(Field.check_somatic_variant.getName()));
-							}else if (field == Field.check_segregation) {
-								values.put(field, "Segregation - " + res.getString(Field.check_segregation.getName()));
-							}else if (field == Field.evaluation_comments) {
-								String val_evaluation_comments = "Comments - " + res.getString(Field.evaluation_comments.getName());
-								if (val_evaluation_comments.length() <= "Comments - ".length()){
-									val_evaluation_comments = "Comments - Not commented";
-								}
-								values.put(field, val_evaluation_comments);
+					Table.select(
+							Stream.of(Field.evaluation, Field.evaluation_username, Field.evaluation_date, 
+									Field.check_insilico, Field.check_insilico_username, Field.check_insilico_date, 
+									Field.reporting, Field.reporting_username, Field.reporting_date, 
+									Field.check_validated_variant, Field.check_validated_variant_username, Field.check_validated_variant_date, 
+									Field.check_somatic_variant, Field.check_somatic_variant_username, Field.check_somatic_variant_date, 
+									Field.check_segregation, Field.check_segregation_username, Field.check_segregation_date, 
+									Field.evaluation_comments, Field.evaluation_comments_username, Field.evaluation_comments_date,
+									Field.sample).collect(Collectors.toList()), analysis, false) 
+					+ Table.from(Suffix._sample_annotations, analysis)
+					+ Table.join(Suffix._variant_samples, analysis)
+					+ Table.join(Suffix._variant_genes, analysis, Field.variant_id.getName())
+					+ Table.join(Suffix.projects, analysis)
+					+ Table.join(Suffix._variant_genes_samples, analysis, Field.variant_project_id.getName())
+					+ Table.join(Suffix._user_annotations_evaluations, analysis)
+					+ "WHERE "+Table.quoted(Suffix._variant_genes, analysis)+".`"+Field.variant_gene_id+"` = '"+variantIds.variant_gene_id()+"'"
+					)){
+				while (res.next()){
+					total++;
+					String val_sample = res.getString(Field.sample.getName());
+					for (Field field : values.keySet()) {
+						if (field == Field.evaluation) {
+							String val_evaluation = res.getString(Field.evaluation.getName());
+							if (val_evaluation.equals("0")) val_evaluation = "Evaluation - Not evaluated";
+							if (val_evaluation.equals("1")) val_evaluation = "Evaluation - Type I";
+							if (val_evaluation.equals("2")) val_evaluation = "Evaluation - Type II";
+							if (val_evaluation.equals("3")) val_evaluation = "Evaluation - Type III";
+							if (val_evaluation.equals("4")) val_evaluation = "Evaluation - Type IV";
+							if (val_evaluation.equals("5")) val_evaluation = "Evaluation - Type V";
+							values.put(field, val_evaluation);
+						}else if (field == Field.check_insilico) {
+							values.put(field, "Check insilico - " + res.getString(Field.check_insilico.getName()));
+						}else if (field == Field.reporting) {
+							values.put(field, "Reporting - " + res.getString(Field.reporting.getName()));
+						}else if (field == Field.check_validated_variant) {
+							values.put(field, "Validation - " + res.getString(Field.check_validated_variant.getName()));
+						}else if (field == Field.check_somatic_variant) {
+							values.put(field, "Mosaicism - " + res.getString(Field.check_somatic_variant.getName()));
+						}else if (field == Field.check_segregation) {
+							values.put(field, "Segregation - " + res.getString(Field.check_segregation.getName()));
+						}else if (field == Field.evaluation_comments) {
+							String val_evaluation_comments = "Comments - " + res.getString(Field.evaluation_comments.getName());
+							if (val_evaluation_comments.length() <= "Comments - ".length()){
+								val_evaluation_comments = "Comments - Not commented";
 							}
-							if (!map.containsKey(values.get(field))){
-								map.put(values.get(field), new TreeSet<String>());
-								count.put(values.get(field), new TreeMap<>());
-							}
+							values.put(field, val_evaluation_comments);
 						}
-						for (Field field : values.keySet()) {
-							if (detailled) {
-								map.get(values.get(field)).add(val_sample 
-										+ ((res.getString(field.getName()+"_username")!=null)?
-												" ("+res.getString(field.getName()+"_username")+" on "+res.getString(field.getName()+"_date")+")":""));								
-							}else {
-								String username = (res.getString(field.getName()+"_username")!=null) ? res.getString(field.getName()+"_username") : "nobody";
-								if (!count.get(values.get(field)).containsKey(username)) {
-									count.get(values.get(field)).put(username, 0);
-								}
-								count.get(values.get(field)).put(username, count.get(values.get(field)).get(username)+1);
+						if (!map.containsKey(values.get(field))){
+							map.put(values.get(field), new TreeSet<String>());
+							count.put(values.get(field), new TreeMap<>());
+						}
+					}
+					for (Field field : values.keySet()) {
+						if (detailled) {
+							map.get(values.get(field)).add(val_sample 
+									+ ((res.getString(field.getName()+"_username")!=null)?
+											" ("+res.getString(field.getName()+"_username")+" on "+res.getString(field.getName()+"_date")+")":""));								
+						}else {
+							String username = (res.getString(field.getName()+"_username")!=null) ? res.getString(field.getName()+"_username") : "nobody";
+							if (!count.get(values.get(field)).containsKey(username)) {
+								count.get(values.get(field)).put(username, 0);
 							}
+							count.get(values.get(field)).put(username, count.get(values.get(field)).get(username)+1);
 						}
 					}
 				}
-				detailsPanel.removeAll();
-				if (detailled) {
-					table = (showNonEvaluated) ? getTable(map) : getLightTable(map);
-					JToggleButton button = new JToggleButton("Show non-evaluated");
-					button.setSelected(showNonEvaluated);
-					button.addItemListener(new ItemListener() {
-						@Override
-						public void itemStateChanged(ItemEvent e) {
-							detailsPanel.remove(table);
-							if (e.getStateChange() == ItemEvent.SELECTED) {
-								showNonEvaluated = true;
-								table = getTable(map);
-							}else {
-								showNonEvaluated = false;
-								table = getLightTable(map);
-							}
-							detailsPanel.add(table, BorderLayout.CENTER);
-							detailsPanel.revalidate();
-						}
-					});
-					detailsPanel.add(button, BorderLayout.NORTH);
-				}else {
-					for (String value : count.keySet()) {
-						for (String username : count.get(value).keySet()) {
-							map.get(value).add(count.get(value).get(username) + "/"+total+" ("+username+")");
-						}
-					}					
-					table = getTable(map);
-				}
-				detailsPanel.add(table, BorderLayout.CENTER);					
-			}else{
-				detailsPanel.removeAll();
-				detailsPanel.add(new JLabel("Variant was not found in the database"), BorderLayout.CENTER);			
 			}
+			detailsPanel.removeAll();
+			if (detailled) {
+				table = (showNonEvaluated) ? getTable(map) : getLightTable(map);
+				JToggleButton button = new JToggleButton("Show non-evaluated");
+				button.setSelected(showNonEvaluated);
+				button.addItemListener(new ItemListener() {
+					@Override
+					public void itemStateChanged(ItemEvent e) {
+						detailsPanel.remove(table);
+						if (e.getStateChange() == ItemEvent.SELECTED) {
+							showNonEvaluated = true;
+							table = getTable(map);
+						}else {
+							showNonEvaluated = false;
+							table = getLightTable(map);
+						}
+						detailsPanel.add(table, BorderLayout.CENTER);
+						detailsPanel.revalidate();
+					}
+				});
+				detailsPanel.add(button, BorderLayout.NORTH);
+			}else {
+				for (String value : count.keySet()) {
+					for (String username : count.get(value).keySet()) {
+						map.get(value).add(count.get(value).get(username) + "/"+total+" ("+username+")");
+					}
+				}					
+				table = getTable(map);
+			}
+			detailsPanel.add(table, BorderLayout.CENTER);					
 		}catch (Exception ex){
 			Tools.exception(ex);
 			detailsPanel.removeAll();

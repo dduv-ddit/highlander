@@ -70,7 +70,7 @@ import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.dialog.ProfileTree.Action;
 import be.uclouvain.ngs.highlander.UI.misc.HighlanderObserver;
 import be.uclouvain.ngs.highlander.administration.users.User.UserData;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.FiltersTemplate;
 import be.uclouvain.ngs.highlander.datatype.filter.ComboFilter;
 import be.uclouvain.ngs.highlander.datatype.filter.Filter;
@@ -79,7 +79,7 @@ public class CreateTemplate extends JDialog {
 
 	private HighlanderObserver obs = new HighlanderObserver();
 	
-	private Analysis analysis;
+	private AnalysisFull analysis;
 	private Map<String, IndependentFilteringPanel> filters = new LinkedHashMap<>();
 	
 	private DefaultTableModel tmodel;
@@ -89,11 +89,11 @@ public class CreateTemplate extends JDialog {
 	
 	private boolean save = false;
 	
-	public CreateTemplate(Analysis analysis) {
+	public CreateTemplate(AnalysisFull analysis) {
 		this(analysis, null);
 	}
 	
-	public CreateTemplate(Analysis analysis, FiltersTemplate template) {
+	public CreateTemplate(AnalysisFull analysis, FiltersTemplate template) {
 		this.analysis = analysis;
 		initUI();
 		this.addComponentListener(new ComponentListener() {

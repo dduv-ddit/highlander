@@ -58,9 +58,13 @@ import javax.swing.SwingUtilities;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources.Img;
 import be.uclouvain.ngs.highlander.Tools;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import ca.odell.glazedlists.GlazedLists;
 import ca.odell.glazedlists.matchers.TextMatcherEditor;
 import ca.odell.glazedlists.swing.AutoCompleteSupport;
@@ -73,7 +77,7 @@ public class AskTumorNormalAssociation extends JDialog {
 	private String[] availableSamples;
 	private Map<String, JComboBox<String>> boxes = new HashMap<>();
 
-	public AskTumorNormalAssociation(Analysis analysis, Set<String> tumorSamples) {
+	public AskTumorNormalAssociation(AnalysisFull analysis, Set<String> tumorSamples) {
 		this.tumorSamples = tumorSamples;
 		this.analysis = analysis;
 		Dimension screenSize = Toolkit.getDefaultToolkit().getScreenSize();
@@ -82,7 +86,7 @@ public class AskTumorNormalAssociation extends JDialog {
 		setSize(new Dimension(width,height));
 		try{
 			List<String> listap = new ArrayList<String>(); 
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` FROM "+analysis.getFromPossibleValues()+" WHERE `field` = 'sample' ORDER BY `value`")) {
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` "+Table.from(Suffix._possible_values, analysis)+" WHERE `"+Field.field+"` = '"+Field.sample+"' ORDER BY `value`")) {
 				while (res.next()){
 					listap.add(res.getString(1));
 				}
@@ -170,13 +174,14 @@ public class AskTumorNormalAssociation extends JDialog {
 			try {
 				String fromdb = null;
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT p2.sample "
-						+ "FROM projects as p "
-						+ "LEFT JOIN projects as p2 ON p.normal_id = p2.project_id "
-						+ "JOIN projects_analyses as pa ON p.project_id = pa.project_id "
-						+ "WHERE pa.analysis = '"+analysis+"' AND p.sample = '"+tumor+"'")) {
+						"SELECT p2."+Field.sample+" "
+						+ Table.from(Suffix.projects)+" as p "
+						+ Table.join(Suffix.projects_info, "pi")
+						+ "LEFT JOIN "+Table.quoted(Suffix.projects)+" as p2 ON pi.normal_id = p2."+Field.project_id+" "
+						+ "JOIN "+Table.quoted(Suffix.projects_analyses)+" as pa ON p."+Field.project_id+" = pa."+Field.project_id+" "
+						+ "WHERE pa."+Field.analysis+" = '"+analysis+"' AND p."+Field.sample+" = '"+tumor+"'")) {
 					if (res.next()){
-						fromdb = res.getString("p2.sample");
+						fromdb = res.getString("p2."+Field.sample);
 					}
 				}	
 				if (fromdb != null) {

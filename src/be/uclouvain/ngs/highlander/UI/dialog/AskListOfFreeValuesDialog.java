@@ -90,6 +90,8 @@ import be.uclouvain.ngs.highlander.database.Category;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import ca.odell.glazedlists.EventList;
 import ca.odell.glazedlists.GlazedLists;
@@ -559,7 +561,7 @@ public class AskListOfFreeValuesDialog extends JDialog {
 			btnValidateList.setEnabled(true);
 			AnalysisFull analysis = (AnalysisFull)boxAnalyses.getSelectedItem();
 			Field field = (Field)boxField.getSelectedItem();
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` FROM " + analysis.getFromPossibleValues() + "WHERE `field` = '" + field.getName() + "'")) {
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` " + Table.from(Suffix._possible_values, analysis) + "WHERE `"+Field.field+"` = '" + field.getName() + "'")) {
 				while (res.next()) {
 					possibleValues.add(res.getString(1).toUpperCase());
 				}

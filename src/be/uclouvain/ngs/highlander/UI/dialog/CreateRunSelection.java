@@ -65,6 +65,8 @@ import be.uclouvain.ngs.highlander.UI.misc.SearchField;
 import be.uclouvain.ngs.highlander.database.Field.SampleType;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.RunNGS;
 
 public class CreateRunSelection extends JDialog {
@@ -96,7 +98,7 @@ public class CreateRunSelection extends JDialog {
 		this.selection = new TreeSet<RunNGS>(selection);
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
 				"SELECT sequencing_target, platform, outsourcing, pathology, sample_type, kit, read_length, pair_end, run_id, run_date, run_name, run_label "
-				+ "FROM projects JOIN pathologies USING (pathology_id)")) {
+				+ Table.from(Suffix.projects)+Table.join(Suffix.projects_info)+Table.join(Suffix.pathologies))) {
 			while (res.next()){
 				String label = res.getString("run_label");
 				if (availableValues.containsKey(label)){

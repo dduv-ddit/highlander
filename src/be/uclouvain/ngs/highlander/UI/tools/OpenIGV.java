@@ -55,6 +55,8 @@ import java.util.Map.Entry;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
@@ -77,9 +79,12 @@ import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources.Img;
 import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.dialog.AskSamplesDialog;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 public class OpenIGV extends JDialog {
@@ -120,18 +125,16 @@ public class OpenIGV extends JDialog {
 	 */
 
 	public OpenIGV(Highlander mainFrame){		
-		List<Integer> selection = mainFrame.getVariantTable().getSelectedVariantsId();
+		List<VariantIds> selection = mainFrame.getVariantTable().getSelectedVariantsIds();
 		try {
 			if (!selection.isEmpty()){
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT sample, chr, pos "
-						+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-						+ Highlander.getCurrentAnalysis().getJoinProjects()
-						+ "WHERE variant_sample_id IN (" + HighlanderDatabase.makeSqlFieldList(selection) + ")"
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER,
+						Table.selectFrom(Stream.of(Field.sample, Field.chr, Field.pos), Stream.of(Field.variant_project_id), Highlander.getCurrentAnalysis())
+						+ "WHERE "+Field.variant_project_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" IN (" + HighlanderDatabase.makeSqlFieldList(selection.stream().map(VariantIds::variant_project_id).collect(Collectors.toList())) + ")"
 						)) {
 					while (res.next()){
-						variants.add(res.getString("chr") + ":" + res.getInt("pos"));
-						samples.put(res.getString("sample"), Highlander.getCurrentAnalysis());
+						variants.add(res.getString(Field.chr.getName()) + ":" + res.getInt(Field.pos.getName()));
+						samples.put(res.getString(Field.sample.getName()), Highlander.getCurrentAnalysis());
 					}
 				}
 			}

@@ -40,7 +40,6 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,7 +62,10 @@ import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.database.VariantResults;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 
 public class CustomFilter extends Filter {
@@ -209,12 +211,13 @@ public class CustomFilter extends Filter {
 			String where = getSamplesWhereClause(false);
 			if (where.length() > 0){
 				String query = "SELECT DISTINCT("+Field.sample.getQuerySelectName(Highlander.getCurrentAnalysis(), true)+") "
-						+ "FROM "+Highlander.getCurrentAnalysis().getFromProjects()		
-						+ "INNER JOIN `projects_analyses` USING (`project_id`) "
-						+ Highlander.getCurrentAnalysis().getJoinPathologies()
-						+ Highlander.getCurrentAnalysis().getJoinPopulations()
-						+ "LEFT JOIN " + Highlander.getCurrentAnalysis().getFromUserAnnotationsSamplesPublic() + " USING (`project_id`) "
-						+ "LEFT JOIN " + Highlander.getCurrentAnalysis().getFromUserAnnotationsSamplesPrivate() + " USING (`project_id`) "
+						+ Table.from(Suffix.projects)	
+						+ Table.join(Suffix.projects_info)
+						+ Table.join(Suffix.projects_analyses)
+						+ Table.join(Suffix.pathologies)
+						+ Table.join(Suffix.populations)
+						+ Table.joinUserAnnotationsSamplesPublic()
+						+ Table.joinUserAnnotationsSamplesPrivate()
 						+ "WHERE `analysis` = '"+Highlander.getCurrentAnalysis()+"' AND " + where
 						; 
 				Tools.print("Submitting query to the database (to find included samples for custom filter): ");
@@ -225,6 +228,7 @@ public class CustomFilter extends Filter {
 						samples.add(res.getString(Field.sample.getName()));
 					}
 				}
+				Tools.print("Query results retreived");
 			}
 		}catch(Exception ex){
 			Tools.exception(ex);
@@ -924,20 +928,19 @@ public class CustomFilter extends Filter {
 	}
 
 	@Override
-	public Map<Integer,String> getResultIds(Set<String> autoSamples) throws Exception {
+	public Set<VariantIds> getResultIds(Set<String> autoSamples) throws Exception {
 		nVariants = -1;
 		List<Field> headers = new ArrayList<Field>();
-		headers.add(Field.variant_sample_id);
-		headers.add(Field.chr);
-		headers.add(Field.pos);
-		headers.add(Field.length);
-		headers.add(Field.reference);
-		headers.add(Field.alternative);
-		headers.add(Field.gene_symbol);
+		headers.add(Field.variant_gene_id);
+		headers.add(Field.variant_project_id);
+		headers.add(Field.variant_id);
+		headers.add(Field.gene_id);
+		headers.add(Field.project_id);
+		headers.add(Field.variant_gene_project_id);
 		VariantResults variantResults = retreiveData(headers, autoSamples, "Custom filter");
-		Map<Integer,String> ids = new HashMap<Integer, String>();
-		for (int i=0 ; i < variantResults.id.length ; i++){
-			ids.put(variantResults.id[i], variantResults.variant[i]);
+		Set<VariantIds> ids = new HashSet<>();
+		for (int i=0 ; i < variantResults.variantIds.length ; i++){
+			ids.add(variantResults.variantIds[i]);
 		}
 		nVariants = ids.size();
 		return ids;
@@ -1093,8 +1096,7 @@ public class CustomFilter extends Filter {
 
 	@Override
 	protected VariantResults extractResults(Results res, List<Field> headers, String progressTxt, boolean indeterminateProgress) throws Exception {
-		Map<Integer, Object[]> dataMap = new LinkedHashMap<Integer, Object[]>();
-		Map<Integer, String> variants = new LinkedHashMap<Integer, String>();
+		Map<VariantIds, Object[]> dataMap = new LinkedHashMap<>();
 		int resCount=0;		
 		while (res.next() && !Highlander.waitingPanel.isCancelled()){
 			if (indeterminateProgress){
@@ -1115,20 +1117,21 @@ public class CustomFilter extends Filter {
 				}
 				col++;
 			}
-			int id = res.getInt("variant_sample_id");
-			String variant = 	res.getString("chr") + "-" +
-					res.getString("pos") + "-" +
-					res.getString("length") + "-" +
-					res.getString("reference") + "-" + 
-					res.getString("alternative");
-			dataMap.put(id, rowData);
-			variants.put(id, variant);
+			VariantIds variantIds = new VariantIds(
+					res.getLong(Field.variant_gene_project_id.getName(), -1), 
+					res.getLong(Field.variant_gene_id.getName()), 
+					res.getLong(Field.variant_project_id.getName()), 
+					res.getLong(Field.variant_id.getName()), 
+					res.getInt(Field.gene_id.getName()), 
+					res.getInt(Field.project_id.getName())
+					);
+			dataMap.put(variantIds, rowData);
 		}
 		res.close();
 		if (Highlander.waitingPanel.isCancelled()) {
 			throw new CancelException();
 		}
-		return new VariantResults(headers, dataMap, variants);
+		return new VariantResults(headers, dataMap);
 	}
 
 }

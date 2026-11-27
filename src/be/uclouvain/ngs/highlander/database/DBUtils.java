@@ -30,6 +30,7 @@
 package be.uclouvain.ngs.highlander.database;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
@@ -48,6 +49,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.eclipsesource.json.Json;
 import com.eclipsesource.json.JsonArray;
@@ -58,22 +61,22 @@ import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Parameters;
 import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Gene;
 import be.uclouvain.ngs.highlander.datatype.Reference;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.Zygosity;
 import be.uclouvain.ngs.highlander.datatype.Variant;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
+import be.uclouvain.ngs.highlander.datatype.Variant.Zygosity;
 
 public class DBUtils {
 
 	public enum VariantKind {all, snp, indel}
 	public enum VariantNovelty {all, novel, known}
 
-	public static String[] getSimilarPossibleValues(Analysis analysis, Field field, String value, int numberOfResults) throws Exception {
+	public static String[] getSimilarPossibleValues(AnalysisFull analysis, Field field, String value, int numberOfResults) throws Exception {
 		List<String> results = new ArrayList<>();
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value`, levenshtein('"+value+"',`value`) l FROM "+analysis.getFromPossibleValues()+" WHERE `field` = '"+field.getName()+"' AND levenshtein('"+value+"',`value`) < 10 ORDER BY l ASC LIMIT " + numberOfResults)) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value`, levenshtein('"+value+"',`value`) l "+Table.from(Suffix._possible_values, analysis)+" WHERE `field` = '"+field.getName()+"' AND levenshtein('"+value+"',`value`) < 10 ORDER BY l ASC LIMIT " + numberOfResults)) {
 			while (res.next()) {
 				results.add(res.getString(1));
 			}
@@ -84,7 +87,8 @@ public class DBUtils {
 	public static int getProjectId(String runLabel, String sample) throws Exception {
 		int id = -1;
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-				"SELECT project_id FROM `projects` WHERE `sample` = '"+sample+"' AND `run_label` = '"+runLabel+"'")) {
+				Table.selectFrom(Stream.of(Field.project_id), Stream.of(Field.sample, Field.run_label), null)
+				+ "WHERE "+Field.sample+" = '"+sample+"' AND "+Field.run_label+" = '"+runLabel+"'")) {
 			if (res.next()){
 				id = res.getInt(1);
 			}
@@ -92,6 +96,7 @@ public class DBUtils {
 		if (id != -1) return id;
 		throw new Exception("Unknown project/sample : " + runLabel + " / " + sample);
 	}
+
 
 	public static List<String> getEnsemblTranscripts(Reference reference, String ensemblGene) throws Exception {
 		List<String> list = new ArrayList<String>();
@@ -332,6 +337,24 @@ public class DBUtils {
 		return genes;
 	}
 	
+	public static List<String> getAllGeneSymbols(Reference reference, boolean includeNonChrContigs) throws Exception {
+		List<String> geneSymbols = new ArrayList<>();
+		try (Results res = Highlander.getDB().select(reference, Schema.ENSEMBL, 
+				"SELECT display_label "
+						+ "FROM gene "
+						+ "JOIN seq_region as R USING (seq_region_id) "
+						+ "JOIN coord_system as C USING (coord_system_id) "
+						+ "JOIN xref ON (display_xref_id = xref_id) "
+						+ "WHERE C.`rank` = 1 "
+						+ ((includeNonChrContigs) ? "" : "AND R.`name` IN ("+HighlanderDatabase.makeSqlList(reference.getChromosomes(), String.class)+")"))) {				
+			while (res.next()){
+				geneSymbols.add(res.getString(1));
+			}
+		}
+		Collections.sort(geneSymbols, new Tools.NaturalOrderComparator(true));
+		return geneSymbols;
+	}
+	
 	public static List<String> getAllChromosomes(Reference reference) throws Exception {
 		List<String> chromosome = new ArrayList<>();
 		try (Results res = Highlander.getDB().select(reference, Schema.ENSEMBL, 
@@ -445,6 +468,38 @@ public class DBUtils {
 		return sequence.subSequence(start-contigStart, end-contigStart+1).toString();
 	}
 
+	/**
+	 * Local liftover of a single position using the Ensembl assembly table (chromosome-to-chromosome mapping between assembly versions).
+	 * Both directions are tried, in the Ensembl database of 'to' then of 'from' (the most recent one contains the mapping to the previous assembly).
+	 * @return {chromosome, position, orientation (1 or -1)} in the destination assembly, or null if not mappable
+	 */
+	public static String[] liftOverPosition(Reference from, Reference to, String chr, int pos) throws Exception {
+		String fromVersion = "GRC" + from.getSpecies().charAt(0) + from.getGenomeVersion();
+		String toVersion = "GRC" + to.getSpecies().charAt(0) + to.getGenomeVersion();
+		for (Reference db : new Reference[] {to, from}) {
+			for (boolean fromIsAsm : new boolean[] {true, false}) {
+				String s = fromIsAsm ? "asm" : "cmp";
+				String d = fromIsAsm ? "cmp" : "asm";
+				String newPos = "IF(a.ori = 1, a."+d+"_start + ("+pos+" - a."+s+"_start), a."+d+"_end - ("+pos+" - a."+s+"_start))";
+				try (Results res = Highlander.getDB().select(db, Schema.ENSEMBL, 
+						"SELECT rd.`name` as chr, "+newPos+" as new_pos, a.ori "
+								+ "FROM assembly a "
+								+ "JOIN seq_region rs ON rs.seq_region_id = a."+s+"_seq_region_id "
+								+ "JOIN coord_system cs ON cs.coord_system_id = rs.coord_system_id "
+								+ "JOIN seq_region rd ON rd.seq_region_id = a."+d+"_seq_region_id "
+								+ "JOIN coord_system cd ON cd.coord_system_id = rd.coord_system_id "
+								+ "WHERE cs.`name` = 'chromosome' AND cs.version = '"+fromVersion+"' "
+								+ "AND cd.`name` = 'chromosome' AND cd.version = '"+toVersion+"' "
+								+ "AND rs.`name` = '"+chr+"' AND "+pos+" BETWEEN a."+s+"_start AND a."+s+"_end")) {
+					if (res.next()) return new String[] {res.getString("chr"), ""+res.getInt("new_pos"), ""+res.getInt("ori")};
+				}catch(Exception ex) {
+					//Mapping not available in this database, try the next possibility
+				}
+			}
+		}
+		return null;
+	}
+
 	public static List<Variant> convertProteinToGenomic(Reference reference, String geneSymbol, int proteinPosition, String refAA, String altAA) throws Exception {
 		String ensemblGene = getEnsemblGene(reference, geneSymbol);
 		if (ensemblGene != null){
@@ -556,15 +611,14 @@ public class DBUtils {
 	
 	public static void transferUserAnnotationsEvaluations(AnalysisFull from, AnalysisFull to, int projectId, boolean rebuildUserAnnotationsNumEvaluations) throws Exception {
 		List<String> columns = new ArrayList<String>();
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ to.getFromUserAnnotationsEvaluations())) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ Table.quoted(Suffix._user_annotations_evaluations, to))) {
 			while (res.next()){
-				columns.add(Highlander.getDB().getDescribeColumnName(Schema.HIGHLANDER, res));
+				columns.add(Highlander.getDB().getDescribeColumnName(res));
 			}
 		}
-		columns.remove("id");
 		if (from.getReference().equals(to.getReference())) {
 			StringBuilder query = new StringBuilder();
-			query.append("INSERT IGNORE INTO "+to.getFromUserAnnotationsEvaluations() + "(");
+			query.append("INSERT IGNORE INTO "+Table.quoted(Suffix._user_annotations_evaluations, to) + "(");
 			for (int i = 0 ; i < columns.size() ; i++) query.append("`"+columns.get(i) + "`, ");
 			query.deleteCharAt(query.length()-1);
 			query.deleteCharAt(query.length()-1);
@@ -572,7 +626,7 @@ public class DBUtils {
 			for (int i = 0 ; i < columns.size() ; i++) query.append("`"+columns.get(i) + "`, ");
 			query.deleteCharAt(query.length()-1);
 			query.deleteCharAt(query.length()-1);
-			query.append(" FROM "+from.getFromUserAnnotationsEvaluations());
+			query.append(" "+Table.from(Suffix._user_annotations_evaluations, from));
 			query.append("WHERE `project_id` = "+projectId);
 			System.out.println(query.toString());
 			Highlander.getDB().update(Schema.HIGHLANDER, query.toString());
@@ -581,29 +635,31 @@ public class DBUtils {
 			//References are different, we'll have to do a liftover
 			System.out.println("Performing liftover for each variant from "+from.getReference()+" to "+to.getReference());
 			if (from.getReference().getSpecies().equals(to.getReference().getSpecies())) {
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * FROM "+from.getFromUserAnnotationsEvaluations() + "WHERE `project_id` = "+projectId)){
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+						"SELECT " + columns.stream().map(c -> "`"+c+"`").collect(Collectors.joining(", "))
+								+ Field.variant_gene_project_id+", "+Field.gene_symbol+", "+Field.sample+" "
+								+ Table.from(Suffix._user_annotations_evaluations, from)
+								+ Table.join(Suffix._variant_genes_samples, from)
+								+ Table.join(Suffix._genes, from)
+								+ Table.join(Suffix.projects, from)
+								+ "WHERE `"+Field.project_id+"` = "+projectId
+								)){
 					while (res.next()) {
-						Variant varToLift = new Variant(res.getString(Field.chr.getName()), res.getInt(Field.pos.getName()), res.getInt(Field.length.getName()), res.getString(Field.reference.getName()), res.getString(Field.alternative.getName())); 
+						Variant varToLift = new Variant(res.getLong(Field.variant_gene_project_id.getName()), Field.variant_gene_project_id, from); 
+						String geneSymbol = res.getString(Field.gene_symbol.getName());
+						String sample = res.getString(Field.sample.getName());
 						Variant variant = varToLift.liftOver(from.getReference(), to.getReference());
 						if (variant != null) {
 							List<String> values = new ArrayList<String>();
 							for (int i = 0 ; i < columns.size() ; i++) {
-								if(columns.get(i).equals(Field.chr.getName())){
-									values.add(variant.getChromosome());
-								}else if(columns.get(i).equals(Field.pos.getName())){
-									values.add(""+variant.getPosition());
-								}else if(columns.get(i).equals(Field.length.getName())){
-									values.add(""+variant.getLength());
-								}else if(columns.get(i).equals(Field.reference.getName())){
-									values.add(variant.getReference());
-								}else if(columns.get(i).equals(Field.alternative.getName())){
-									values.add(variant.getAlternative());
+								if(columns.get(i).equals(Field.variant_gene_project_id.getName())){
+									values.add(""+variant.getVariantGeneProjectId(geneSymbol, sample, to));
 								}else {
 									values.add(res.getString(columns.get(i)));
 								}
 							}
 							StringBuilder query = new StringBuilder();
-							query.append("INSERT IGNORE INTO "+to.getFromUserAnnotationsEvaluations() + "(");
+							query.append("INSERT IGNORE INTO "+Table.quoted(Suffix._user_annotations_evaluations, to) + "(");
 							for (int i = 0 ; i < columns.size() ; i++) query.append("`"+columns.get(i) + "`, ");
 							query.deleteCharAt(query.length()-1);
 							query.deleteCharAt(query.length()-1);
@@ -627,15 +683,14 @@ public class DBUtils {
 
 	public static void transferUserAnnotationsVariants(AnalysisFull from, AnalysisFull to) throws Exception {
 		List<String> columns = new ArrayList<String>();
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ to.getFromUserAnnotationsVariants())) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ Table.quoted(Suffix._user_annotations_variants, to))) {
 			while (res.next()){
-				columns.add(Highlander.getDB().getDescribeColumnName(Schema.HIGHLANDER, res));
+				columns.add(Highlander.getDB().getDescribeColumnName(res));
 			}
 		}
-		columns.remove("id");
 		if (from.getReference().equals(to.getReference())) {
 			StringBuilder query = new StringBuilder();
-			query.append("INSERT IGNORE INTO "+to.getFromUserAnnotationsVariants() + "(");
+			query.append("INSERT IGNORE INTO "+Table.quoted(Suffix._user_annotations_variants, to) + "(");
 			for (int i = 0 ; i < columns.size() ; i++) query.append("`"+columns.get(i) + "`, ");
 			query.deleteCharAt(query.length()-1);
 			query.deleteCharAt(query.length()-1);
@@ -643,36 +698,35 @@ public class DBUtils {
 			for (int i = 0 ; i < columns.size() ; i++) query.append("`"+columns.get(i) + "`, ");
 			query.deleteCharAt(query.length()-1);
 			query.deleteCharAt(query.length()-1);
-			query.append(" FROM "+from.getFromUserAnnotationsVariants());
+			query.append(" "+Table.from(Suffix._user_annotations_variants, from));
 			System.out.println(query.toString());
 			Highlander.getDB().update(Schema.HIGHLANDER, query.toString());
 		}else {
 			//References are different, we'll have to do a liftover
 			System.out.println("Performing liftover for each variant from "+from.getReference()+" to "+to.getReference());
 			if (from.getReference().getSpecies().equals(to.getReference().getSpecies())) {
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT * FROM "+from.getFromUserAnnotationsVariants())){
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+						"SELECT " + columns.stream().map(c -> "`"+c+"`").collect(Collectors.joining(", "))
+								+ Field.variant_gene_id+", "+Field.gene_symbol+" "
+								+ Table.from(Suffix._user_annotations_variants, from)
+								+ Table.join(Suffix._variant_genes, from)
+								+ Table.join(Suffix._genes, from)
+								)){
 					while (res.next()) {
-						Variant varToLift = new Variant(res.getString(Field.chr.getName()), res.getInt(Field.pos.getName()), res.getInt(Field.length.getName()), res.getString(Field.reference.getName()), res.getString(Field.alternative.getName())); 
+						Variant varToLift = new Variant(res.getLong(Field.variant_gene_id.getName()), Field.variant_gene_id, from); 
+						String geneSymbol = res.getString(Field.gene_symbol.getName());
 						Variant variant = varToLift.liftOver(from.getReference(), to.getReference());
 						if (variant != null) {
 							List<String> values = new ArrayList<String>();
 							for (int i = 0 ; i < columns.size() ; i++) {
-								if(columns.get(i).equals(Field.chr.getName())){
-									values.add(variant.getChromosome());
-								}else if(columns.get(i).equals(Field.pos.getName())){
-									values.add(""+variant.getPosition());
-								}else if(columns.get(i).equals(Field.length.getName())){
-									values.add(""+variant.getLength());
-								}else if(columns.get(i).equals(Field.reference.getName())){
-									values.add(variant.getReference());
-								}else if(columns.get(i).equals(Field.alternative.getName())){
-									values.add(variant.getAlternative());
+								if(columns.get(i).equals(Field.variant_gene_id.getName())){
+									values.add(""+variant.getVariantGeneId(geneSymbol, to));
 								}else {
 									values.add(res.getString(columns.get(i)));
 								}
 							}
 							StringBuilder query = new StringBuilder();
-							query.append("INSERT IGNORE INTO "+to.getFromUserAnnotationsVariants() + "(");
+							query.append("INSERT IGNORE INTO "+Table.quoted(Suffix._user_annotations_variants, to) + "(");
 							for (int i = 0 ; i < columns.size() ; i++) query.append("`"+columns.get(i) + "`, ");
 							query.deleteCharAt(query.length()-1);
 							query.deleteCharAt(query.length()-1);
@@ -693,16 +747,16 @@ public class DBUtils {
 		}
 	}
 	
-	public static void transferUserAnnotationsGenes(Analysis from, Analysis to) throws Exception {
+	public static void transferUserAnnotationsGenes(AnalysisFull from, AnalysisFull to) throws Exception {
 		List<String> columns = new ArrayList<String>();
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ to.getFromUserAnnotationsGenes())) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ Table.quoted(Suffix._user_annotations_genes, to))) {
 			while (res.next()){
-				columns.add(Highlander.getDB().getDescribeColumnName(Schema.HIGHLANDER, res));
+				columns.add(Highlander.getDB().getDescribeColumnName(res));
 			}
 		}
 		columns.remove("id");
 		StringBuilder query = new StringBuilder();
-		query.append("INSERT IGNORE INTO "+to.getFromUserAnnotationsGenes() + "(");
+		query.append("INSERT IGNORE INTO "+Table.quoted(Suffix._user_annotations_genes, to) + "(");
 		for (int i = 0 ; i < columns.size() ; i++) query.append("`"+columns.get(i) + "`, ");
 		query.deleteCharAt(query.length()-1);
 		query.deleteCharAt(query.length()-1);
@@ -710,32 +764,11 @@ public class DBUtils {
 		for (int i = 0 ; i < columns.size() ; i++) query.append("`"+columns.get(i) + "`, ");
 		query.deleteCharAt(query.length()-1);
 		query.deleteCharAt(query.length()-1);
-		query.append(" FROM "+from.getFromUserAnnotationsGenes());
+		query.append(" "+Table.from(Suffix._user_annotations_genes, from));
 		System.out.println(query.toString());
 		Highlander.getDB().update(Schema.HIGHLANDER, query.toString());
 	}
-	
-	public static void transferUserAnnotationsSamples(Analysis from, Analysis to) throws Exception {
-		List<String> columns = new ArrayList<String>();
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ to.getFromUserAnnotationsSamples())) {
-			while (res.next()){
-				columns.add(Highlander.getDB().getDescribeColumnName(Schema.HIGHLANDER, res));
-			}
-		}
-		columns.remove("id");
-		StringBuilder query = new StringBuilder();
-		query.append("INSERT IGNORE INTO "+to.getFromUserAnnotationsSamples() + "(");
-		for (int i = 0 ; i < columns.size() ; i++) query.append("`"+columns.get(i) + "`, ");
-		query.deleteCharAt(query.length()-1);
-		query.deleteCharAt(query.length()-1);
-		query.append(") SELECT ");
-		for (int i = 0 ; i < columns.size() ; i++) query.append("`"+columns.get(i) + "`, ");
-		query.deleteCharAt(query.length()-1);
-		query.deleteCharAt(query.length()-1);
-		query.append(" FROM "+from.getFromUserAnnotationsSamples());
-		System.out.println(query.toString());
-		Highlander.getDB().update(Schema.HIGHLANDER, query.toString());
-	}
+
 	
 	/**
 	 * Reset the table [analysis]_user_annotations_num_evaluations, and recompute all values from scratch
@@ -745,20 +778,21 @@ public class DBUtils {
 	 * @param analysis
 	 * @throws Exception
 	 */
-	public static void rebuildUserAnnotationsNumEvaluations(Analysis analysis) throws Exception {
-		Highlander.getDB().update(Schema.HIGHLANDER, "DELETE FROM "+analysis.getFromUserAnnotationsNumEvaluations());
+	public static void rebuildUserAnnotationsNumEvaluations(AnalysisFull analysis) throws Exception {
+		Highlander.getDB().update(Schema.HIGHLANDER, "TRUNCATE "+Table.quoted(Suffix._user_annotations_num_evaluations, analysis));
 		Highlander.getDB().update(Schema.HIGHLANDER, 
-				"INSERT IGNORE INTO `"+analysis.getTableUserAnnotationsNumEvaluations()+"` "
-						+ "(`chr`, `pos`, `length`, `reference`, `alternative`, `gene_symbol`, `num_evaluated_as_type_1`, `num_evaluated_as_type_2`, `num_evaluated_as_type_3`, `num_evaluated_as_type_4`, `num_evaluated_as_type_5`) "
-						+ "SELECT `chr`, `pos`, `length`, `reference`, `alternative`, `gene_symbol`, "
+				"INSERT IGNORE INTO "+Table.quoted(Suffix._user_annotations_num_evaluations, analysis)+" "
+						+ "(`variant_gene_id`, `num_evaluated_as_type_1`, `num_evaluated_as_type_2`, `num_evaluated_as_type_3`, `num_evaluated_as_type_4`, `num_evaluated_as_type_5`) "
+						+ "SELECT `variant_gene_id`, "
 						+ "SUM(IF(`evaluation` = 1, 1, 0)) as `num_evaluated_as_type_1`, "
 						+ "SUM(IF(`evaluation` = 2, 1, 0)) as `num_evaluated_as_type_2`, "
 						+ "SUM(IF(`evaluation` = 3, 1, 0)) as `num_evaluated_as_type_3`, "
 						+ "SUM(IF(`evaluation` = 4, 1, 0)) as `num_evaluated_as_type_4`, "
 						+ "SUM(IF(`evaluation` = 5, 1, 0)) as `num_evaluated_as_type_5`"
-						+ "FROM "+analysis.getFromUserAnnotationsEvaluations()
+						+ Table.from(Suffix._user_annotations_evaluations, analysis)
+						+ "JOIN "+Table.quoted(Suffix._variant_genes_samples, analysis)+" USING (`variant_gene_project_id`) "
 						+ "WHERE evaluation > 0 "
-						+ "GROUP BY `chr`, `pos`, `reference`, `length`, `alternative`, `gene_symbol`");
+						+ "GROUP BY `variant_gene_id`");
 	}
 	
 	public static double getGeneCoverageRatioChrXY(Reference reference, int projectId) throws Exception {
@@ -790,14 +824,14 @@ public class DBUtils {
 		double x = 0.0;
 		double y = 0.0;
 		if (!xgenes.isEmpty() && !ygenes.isEmpty()){
-			for (Analysis analysis : AnalysisFull.getAvailableAnalyses()){
+			for (AnalysisFull analysis : AnalysisFull.getAvailableAnalyses()){
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT gene_symbol, sum(mean_depth) as cv "
-						+ "FROM " + analysis.getFromCoverageRegions()
-						+ analysis.getJoinCoverage()
-						+ "WHERE gene_symbol IN ("+HighlanderDatabase.makeSqlList(xgenes, String.class)+","+HighlanderDatabase.makeSqlList(ygenes, String.class)+") "
-						+ "AND project_id = " + projectId + " "
-						+ "GROUP BY gene_symbol")
+						"SELECT "+Field.gene_symbol+", sum(mean_depth) as cv "
+								+ Table.from(Suffix._coverage_regions, analysis)
+								+ Table.join(Suffix._coverage, analysis)
+								+ "WHERE "+Field.gene_symbol+" IN ("+HighlanderDatabase.makeSqlList(xgenes, String.class)+","+HighlanderDatabase.makeSqlList(ygenes, String.class)+") "
+								+ "AND "+Field.project_id+" = " + projectId + " "
+								+ "GROUP BY "+Field.gene_symbol)
 						){		
 					while (res.next()){
 						if (xgenes.contains(res.getString("gene_symbol"))){
@@ -816,24 +850,23 @@ public class DBUtils {
 		}
 	}
 
-	public static double getTiTvRatio(int projectId, Analysis analysis, VariantNovelty variantNovelty) throws Exception {
+	public static double getTiTvRatio(int projectId, AnalysisFull analysis, VariantNovelty variantNovelty) throws Exception {
 		String noveltyWhere;
-		if (variantNovelty == VariantNovelty.known) noveltyWhere = "AND dbsnp_id IS NOT NULL ";
-		else if (variantNovelty == VariantNovelty.novel) noveltyWhere = "AND dbsnp_id IS NULL ";
+		if (variantNovelty == VariantNovelty.known) noveltyWhere = "AND "+Field.existing_variation.getQueryWhereName(analysis, false)+" IS NOT NULL ";
+		else if (variantNovelty == VariantNovelty.novel) noveltyWhere = "AND "+Field.existing_variation.getQueryWhereName(analysis, false)+" IS NULL ";
 		else noveltyWhere = "";
 		double ti = 0.0;
 		double tv = 0.0;
 		//First GROUP BY is necessary to avoid counting multiple times variants spanning multiple genes
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
 				"SELECT tr, count(*) as ct FROM ("
-						+ "SELECT concat(min(reference),\"-\",min(alternative)) as tr "
-						+ "FROM "+analysis.getFromSampleAnnotations()
-						+ analysis.getJoinStaticAnnotations()
+						+ "SELECT concat(min("+Field.reference.getQuerySelectName(analysis, false).replaceAll(" as .+", "")+"),\"-\",min("+Field.alternative.getQuerySelectName(analysis, false).replaceAll(" as .+", "")+")) as tr "
+						+ Table.from(Stream.of(Field.pos,Field.chr_id,Field.ref_allele_id,Field.alt_allele_id,Field.alternative,Field.reference,Field.length, Field.project_id, Field.filters, Field.existing_variation), analysis)
 						+ "WHERE "
-						+ "project_id = "+projectId + " "
+						+ Field.project_id.getQueryWhereName(analysis, false) + " = "+projectId + " "
 						+ noveltyWhere
-						+ "AND filters = 'PASS' "
-						+ "GROUP BY `pos`,`chr`,`alternative`,`reference`,`length`"
+						+ "AND "+Field.filters.getQueryWhereName(analysis, false)+" = 'PASS' "
+						+ "GROUP BY `"+Field.pos+"`,`"+Field.chr_id+"`,`"+Field.alt_allele_id+"`,`"+Field.ref_allele_id+"`,`"+Field.length+"`"
 						+ ") as tmp GROUP BY tr"
 				)) {	
 			while (res.next()){
@@ -864,24 +897,23 @@ public class DBUtils {
 		return ti / Math.max(tv,0.0001);
 	}
 
-	public static double getHetHomRatio(int projectId, Analysis analysis, VariantNovelty variantNovelty) throws Exception {
+	public static double getHetHomRatio(int projectId, AnalysisFull analysis, VariantNovelty variantNovelty) throws Exception {
 		String noveltyWhere;
-		if (variantNovelty == VariantNovelty.known) noveltyWhere = "AND dbsnp_id IS NOT NULL ";
-		else if (variantNovelty == VariantNovelty.novel) noveltyWhere = "AND dbsnp_id IS NULL ";
+		if (variantNovelty == VariantNovelty.known) noveltyWhere = "AND "+Field.existing_variation.getQueryWhereName(analysis, false)+" IS NOT NULL ";
+		else if (variantNovelty == VariantNovelty.novel) noveltyWhere = "AND "+Field.existing_variation.getQueryWhereName(analysis, false)+" IS NULL ";
 		else noveltyWhere = "";
 		double het = 1.0;
 		double hom = 1.0;
 		//First GROUP BY is necessary to avoid counting multiple times variants spanning multiple genes
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-				"SELECT zygosity, count(*) as ct FROM ("
+				"SELECT "+Field.zygosity.getQuerySelectName(analysis, false)+", count(*) as ct FROM ("
 						+ "SELECT min(zygosity) as zygosity "
-						+ "FROM "+analysis.getFromSampleAnnotations()
-						+ analysis.getJoinStaticAnnotations()
+						+ Table.from(Stream.of(Field.pos,Field.chr_id,Field.alt_allele_id,Field.ref_allele_id,Field.length, Field.project_id, Field.zygosity, Field.existing_variation), analysis)
 						+ "WHERE "
-						+ "project_id = "+projectId + " "
+						+ Field.project_id.getQueryWhereName(analysis, false) + " = "+projectId + " "
 						+ noveltyWhere
-						+ "GROUP BY `pos`,`chr`,`alternative`,`reference`,`length`"
-						+ ") as tmp GROUP BY zygosity"
+						+ "GROUP BY `"+Field.pos+"`,`"+Field.chr_id+"`,`"+Field.alt_allele_id+"`,`"+Field.ref_allele_id+"`,`"+Field.length+"`"
+						+ ") as tmp GROUP BY "+Field.zygosity
 				)) {	
 			while (res.next()){
 				String zyg = res.getString("zygosity");
@@ -909,29 +941,29 @@ public class DBUtils {
 	 * @return
 	 * @throws Exception
 	 */
-	public static int getVariantCount(int projectId, Analysis analysis, VariantKind variantKind, boolean passFilters, VariantNovelty variantNovelty) throws Exception {
+	public static int getVariantCount(int projectId, AnalysisFull analysis, VariantKind variantKind, boolean passFilters, VariantNovelty variantNovelty) throws Exception {
 		String typeWhere;
 		if (variantKind == VariantKind.snp) typeWhere = "AND "+Field.variant_type.getQueryWhereName(analysis, false)+" IN ('"+VariantType.SNV+"','"+VariantType.MNV+"') ";
 		else if (variantKind == VariantKind.indel) typeWhere = "AND "+Field.variant_type.getQueryWhereName(analysis, false)+" IN ('"+VariantType.INS+"','"+VariantType.DEL+"') ";
 		else typeWhere = ""; //no need to separate SV, they already should be in a different analysis
 		String noveltyWhere;
-		if (variantNovelty == VariantNovelty.known) noveltyWhere = "AND "+Field.dbsnp_id.getQueryWhereName(analysis, false)+" IS NOT NULL ";
-		else if (variantNovelty == VariantNovelty.novel) noveltyWhere = "AND "+Field.dbsnp_id.getQueryWhereName(analysis, false)+" IS NULL ";
+		if (variantNovelty == VariantNovelty.known) noveltyWhere = "AND "+Field.existing_variation.getQueryWhereName(analysis, false)+" IS NOT NULL ";
+		else if (variantNovelty == VariantNovelty.novel) noveltyWhere = "AND "+Field.existing_variation.getQueryWhereName(analysis, false)+" IS NULL ";
 		else noveltyWhere = "";
 		String passWhere = "";
-		if (passFilters) passWhere = "AND filters = 'PASS' ";
+		if (passFilters) passWhere = "AND "+Field.filters.getQueryWhereName(analysis, false)+" = 'PASS' ";
 		int count = 0;
 		//First GROUP BY is necessary to avoid counting multiple times variants spanning multiple genes
 		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
 				"SELECT COUNT(*) FROM ("
-						+ "SELECT pos "
-						+ "FROM "+analysis.getFromSampleAnnotations()
-						+ analysis.getJoinStaticAnnotations()
-						+ "WHERE project_id = "+projectId + " "
+						+ "SELECT "+Field.pos.getQuerySelectName(analysis, false)+" "
+						+ Table.from(Stream.of(Field.pos,Field.chr_id,Field.alt_allele_id,Field.ref_allele_id,Field.length, Field.project_id, Field.variant_type, Field.filters, Field.existing_variation), analysis)
+						+ "WHERE "
+						+ Field.project_id.getQueryWhereName(analysis, false) + " = "+projectId + " "
 						+ typeWhere
 						+ noveltyWhere
 						+ passWhere
-						+ "GROUP BY `pos`,`chr`,`alternative`,`reference`,`length`"
+						+ "GROUP BY `"+Field.pos+"`,`"+Field.chr_id+"`,`"+Field.alt_allele_id+"`,`"+Field.ref_allele_id+"`,`"+Field.length+"`"
 						+ ") as tmp"
 				)) {
 			if (res.next()){
@@ -943,12 +975,14 @@ public class DBUtils {
 
 	public static void main(String[] args){
 		try{
-			Highlander.initialize(new Parameters(false),5);
-			
+			Highlander.initialize(new Parameters(false, new File("..\\config\\GEHU admin\\dev.xml")), 5);	
+			String ensg = getEnsemblGene(new Reference("GRCh38"), "CCDC64B");
+			System.out.println(ensg);
+			/*
 			for (Gene g : getGenesWithCanonicalTranscriptIntersect(new Reference("GRCh38"), new Variant("3",179267053))) {
 				System.out.println(g.getGeneSymbol());				
 			}
-			
+			*/
 			//Test if we got same sequence than UCSC for a sampling through the whole genome (start of Y seems to be N's in Ensembl and sequence in UCSC)
 			/*
 			Reference genome = new Reference("GRCh37"); 

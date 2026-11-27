@@ -36,6 +36,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JPanel;
@@ -50,6 +52,8 @@ import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.ExternalLink;
 
@@ -65,10 +69,10 @@ public class DetailsBoxExternalLinks extends DetailsBox {
 	private DetailsPanel mainPanel;
 	private boolean detailsLoaded = false;
 
-	private List<Integer> variantIds;
+	private List<VariantIds> variantIdsList;
 
-	public DetailsBoxExternalLinks(List<Integer> variantIds, DetailsPanel mainPanel){
-		this.variantIds = variantIds;
+	public DetailsBoxExternalLinks(List<VariantIds> variantIds, DetailsPanel mainPanel){
+		this.variantIdsList = variantIds;
 		this.mainPanel = mainPanel;
 		boolean visible = mainPanel.isBoxVisible(getTitle());						
 		initCommonUI(visible);
@@ -86,7 +90,7 @@ public class DetailsBoxExternalLinks extends DetailsBox {
 
 	@Override
 	public Palette getColor() {
-		return Field.dbsnp_id.getCategory().getColor();
+		return Field.variant_external_id.getCategory().getColor();
 	}
 
 	@Override
@@ -129,7 +133,7 @@ public class DetailsBoxExternalLinks extends DetailsBox {
 		for (ExternalLink link : Highlander.getAvailableExternalLinks()) {
 			//System.out.println("Preparing external link: " + link);
 			if (link.isEnable()) {
-				Optional<ActionListener> listener = link.getActionListener(variantIds);
+				Optional<ActionListener> listener = link.getActionListener(variantIdsList);
 				if (listener.isPresent()) {
 					JButton button = link.getButton();
 					button.addActionListener(listener.get());
@@ -143,11 +147,9 @@ public class DetailsBoxExternalLinks extends DetailsBox {
 		try{
 			Set<String> geneSymbols = new TreeSet<>();
 			AnalysisFull analysis = Highlander.getCurrentAnalysis();
-			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT " + Field.gene_symbol.getQuerySelectName(analysis, false)
-					+ "FROM " +	analysis.getFromSampleAnnotations()
-					+ analysis.getJoinGeneAnnotations()
-					+ "WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(variantIds, Integer.class) + ")")){
+			try (Results res = DB.select(Schema.HIGHLANDER,
+					Table.selectFrom(Stream.of(Field.gene_symbol), Stream.of(Field.variant_gene_id), analysis)
+					+ "WHERE "+Field.variant_gene_id.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(variantIdsList.stream().map(VariantIds::variant_gene_id).collect(Collectors.toList()), Long.class) + ")")){
 				while (res.next()){
 					if (res.getString(Field.gene_symbol.toString()) != null && res.getString(Field.gene_symbol.toString()).length() > 0) geneSymbols.add(res.getString(Field.gene_symbol.toString()));
 				}

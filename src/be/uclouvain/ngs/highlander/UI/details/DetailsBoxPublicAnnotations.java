@@ -36,9 +36,9 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
+import java.util.stream.Stream;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -49,12 +49,15 @@ import javax.swing.JTextArea;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.table.VariantsTable;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 /**
@@ -65,9 +68,9 @@ import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
  */
 public class DetailsBoxPublicAnnotations extends DetailsBox {
 
-	private int variantAnnotationId = -1;
-	private int geneAnnotationId = -1;
-	private int sampleAnnotationId = -1;
+	private final long variantGeneId;
+	private final int geneId;
+	private final int projectId;
 
 	private VariantsTable table;
 	private DetailsPanel mainPanel;
@@ -77,19 +80,13 @@ public class DetailsBoxPublicAnnotations extends DetailsBox {
 	private JTextArea commentGeneTextArea = new JTextArea();
 	private JTextArea commentSampleTextArea = new JTextArea();
 	
-	private String val_chr;
-	private int val_pos;
-	private int val_length;
-	private String val_reference;
-	private String val_alternative;
-	private String val_gene_symbol;
-	private int val_project_id;
-	private String val_sample;
-
 	private DateFormat df = new SimpleDateFormat("yyyy-MM-dd");
 
-	public DetailsBoxPublicAnnotations(int variantId, DetailsPanel mainPanel, VariantsTable table){
-		this.variantSampleId = variantId;
+	public DetailsBoxPublicAnnotations(VariantIds variantIds, DetailsPanel mainPanel, VariantsTable table){
+		this.variantIds = variantIds;
+		variantGeneId = variantIds.variant_gene_id();
+		geneId = variantIds.gene_id();
+		projectId = variantIds.project_id();
 		this.mainPanel = mainPanel;
 		this.table = table;
 		boolean visible = mainPanel.isBoxVisible(getTitle());						
@@ -124,46 +121,24 @@ public class DetailsBoxPublicAnnotations extends DetailsBox {
 			String val_public_comments_gene = null;
 			String val_public_comments_sample = null;
 			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT "
-							+ analysis.getFromUserAnnotationsVariants().replace("` ","_public`")+".`id` as var_annot_id, "
-							+ analysis.getFromUserAnnotationsGenes().replace("` ","_public`")+".`id` as gene_annot_id, "
-							+ analysis.getFromUserAnnotationsSamples().replace("` ","_public`")+".`id` as sample_annot_id, "
-							+ Field.variant_comments_public.getQuerySelectName(analysis, true)+", "
-							+ Field.gene_comments_public.getQuerySelectName(analysis, true)+", "
-							+ Field.sample_comments_public.getQuerySelectName(analysis, true)+", "
-							+ Field.chr.getQuerySelectName(analysis, true)+", "+Field.pos.getQuerySelectName(analysis, true)+", "+Field.length.getQuerySelectName(analysis, true)+", "
-							+ Field.reference.getQuerySelectName(analysis, true)+", "+Field.alternative.getQuerySelectName(analysis, true)+", "+Field.gene_symbol.getQuerySelectName(analysis, true)+", "
-							+ Field.project_id.getQuerySelectName(analysis, true) + ", " + Field.sample.getQuerySelectName(analysis, true)+", "
-							+ Field.variant_sample_id.getQuerySelectName(analysis, true) + " "
-							+	"FROM " + analysis.getFromSampleAnnotations()
-							+ analysis.getJoinStaticAnnotations()
-							+ analysis.getJoinProjects()
-							+ analysis.getJoinGeneAnnotations()
-							+ analysis.getJoinUserAnnotationsVariantsPublic()
-							+ analysis.getJoinUserAnnotationsGenesPublic()
-							+ analysis.getJoinUserAnnotationsSamplesPublic()
-							+ "WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, true)+" = " + variantSampleId)){
+					Table.selectFrom(Stream.of(Field.variant_comments_public), analysis)
+					+ "WHERE "+Field.variant_gene_id.getQueryWhereName(analysis, true)+" = " + variantGeneId)){
 				if (res.next()){
-					val_chr = res.getString(Field.chr.getName());						
-					val_pos = res.getInt(Field.pos.getName());						
-					val_length = res.getInt(Field.length.getName());						
-					val_reference = res.getString(Field.reference.getName());						
-					val_alternative = res.getString(Field.alternative.getName());						
-					val_gene_symbol = res.getString(Field.gene_symbol.getName());						
-					val_project_id = res.getInt(Field.project_id.getName());						
-					val_sample = res.getString(Field.sample.getName());						
-					if (res.getObject("var_annot_id") != null) {
-						variantAnnotationId = res.getInt("var_annot_id");
-						val_public_comments_variant = res.getString(Field.variant_comments_public.getName());
-					}
-					if (res.getObject("gene_annot_id") != null) {
-						geneAnnotationId = res.getInt("gene_annot_id");
-						val_public_comments_gene = res.getString(Field.gene_comments_public.getName());
-					}
-					if (res.getObject("sample_annot_id") != null) {
-						sampleAnnotationId = res.getInt("sample_annot_id");
-						val_public_comments_sample = res.getString(Field.sample_comments_public.getName());
-					}
+					val_public_comments_variant = res.getString(Field.variant_comments_public.getName());
+				}
+			}
+			try (Results res = DB.select(Schema.HIGHLANDER, 
+					Table.selectFrom(Stream.of(Field.gene_comments_public), analysis)
+					+ "WHERE "+Field.gene_id.getQueryWhereName(analysis, true)+" = " + geneId)){
+				if (res.next()){
+					val_public_comments_gene = res.getString(Field.gene_comments_public.getName());
+				}
+			}
+			try (Results res = DB.select(Schema.HIGHLANDER, 
+					Table.selectFrom(Stream.of(Field.sample_comments_public), analysis)
+					+ "WHERE "+Field.project_id.getQueryWhereName(analysis, true)+" = " + projectId)){
+				if (res.next()){
+					val_public_comments_sample = res.getString(Field.sample_comments_public.getName());
 				}
 			}
 
@@ -194,19 +169,15 @@ public class DetailsBoxPublicAnnotations extends DetailsBox {
 							txt = newTxt;
 						}
 						txt += "\nLast modified by " + Highlander.getLoggedUser().getUsername() + " on "+df.format(System.currentTimeMillis())+".";
-						if (variantAnnotationId >= 0){
-							Highlander.getDB().update(Schema.HIGHLANDER, 
-									"UPDATE " + analysis.getFromUserAnnotationsVariantsPublic()
-									+ "SET "+Field.variant_comments_public.getQueryWhereName(analysis, false)+" = '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "' "
-									+ "WHERE id = " + variantAnnotationId);		
-						}else{
-							variantAnnotationId = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-									"INSERT INTO " + analysis.getFromUserAnnotationsVariants()
-									+ "(`chr`, `pos`, `length`, `reference`, `alternative`, `gene_symbol`, `username`, `variant_comments`) " +
-									"VALUES ('"+val_chr+"', "+val_pos+", "+val_length+", '"+val_reference+"','"+val_alternative+"', '"+val_gene_symbol+"', 'PUBLIC', '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "')");
-						}
-						table.updateAnnotation(variantSampleId, Field.variant_comments_public, txt);
-						table.updateAnnotation(val_chr, val_pos, val_length, val_reference, val_alternative, val_gene_symbol, Field.variant_comments_public, txt);
+						Highlander.getDB().insert(Schema.HIGHLANDER, 
+								"INSERT IGNORE INTO " + Table.quoted(Suffix._user_annotations_variants, analysis)
+								+ "(`"+Field.variant_gene_id+"`, `"+Field.username+"`, `variant_comments`) " +
+								"VALUES ('"+variantGeneId+"', 'PUBLIC', '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "')");
+						Highlander.getDB().update(Schema.HIGHLANDER, 
+								"UPDATE " + Table.fromUserAnnotationsVariantsPublic(analysis)
+								+ "SET "+Field.variant_comments_public.getQueryWhereName(analysis, false)+" = '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "' "
+								+ "WHERE `"+Field.variant_gene_id+"` = " + variantGeneId + " AND `"+Field.username+"` = 'PUBLIC'");	
+						table.updateAnnotation(VariantIds::variant_gene_id, variantGeneId, Field.variant_comments_public, txt);
 						commentVariantTextArea.setText(txt);
 					}catch(Exception ex){
 						Tools.exception(ex);
@@ -223,7 +194,7 @@ public class DetailsBoxPublicAnnotations extends DetailsBox {
 			commentsPanel.add(submitCommentsButton, BorderLayout.WEST);
 			panel.add(commentsPanel, new GridBagConstraints(0, y++, 3, 1, 1.0, 0.0, GridBagConstraints.CENTER, GridBagConstraints.HORIZONTAL, new Insets(3, 5, 3, 5), 0, 0));
 
-			if (val_gene_symbol != null && val_gene_symbol.length() > 0){	
+			if (geneId > 0){	
 				commentGeneTextArea.setToolTipText(Field.gene_comments_public.getHtmlTooltip());
 				commentGeneTextArea.setLineWrap(true);
 				commentGeneTextArea.setWrapStyleWord(true);
@@ -248,19 +219,15 @@ public class DetailsBoxPublicAnnotations extends DetailsBox {
 								txt = newTxt;
 							}
 							txt += "\nLast modified by " + Highlander.getLoggedUser().getUsername() + " on "+df.format(System.currentTimeMillis())+".";
-							if (geneAnnotationId >= 0){
-								Highlander.getDB().update(Schema.HIGHLANDER, 
-										"UPDATE " + analysis.getFromUserAnnotationsGenesPublic()
-										+ "SET "+Field.gene_comments_public.getQueryWhereName(analysis, false)+" = '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "' "
-										+ "WHERE id = " + geneAnnotationId);		
-							}else{
-								geneAnnotationId = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-										"INSERT INTO " + analysis.getFromUserAnnotationsGenes()
-										+ "(`gene_symbol`, `username`, `gene_comments`) " +
-										"VALUES ('"+val_gene_symbol+"', 'PUBLIC', '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "')");
-							}
-							table.updateAnnotation(variantSampleId, Field.gene_comments_public, txt);
-							table.updateAnnotation(Field.gene_symbol, val_gene_symbol, Field.gene_comments_public, txt);
+							Highlander.getDB().insert(Schema.HIGHLANDER, 
+									"INSERT IGNORE INTO " + Table.quoted(Suffix._user_annotations_genes, analysis)
+									+ "(`"+Field.gene_id+"`, `"+Field.username+"`, `gene_comments`) " +
+									"VALUES ('"+geneId+"', 'PUBLIC', '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "')");
+							Highlander.getDB().update(Schema.HIGHLANDER, 
+									"UPDATE " + Table.fromUserAnnotationsGenesPublic(analysis)
+									+ "SET "+Field.gene_comments_public.getQueryWhereName(analysis, false)+" = '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "' "
+									+ "WHERE `"+Field.gene_id+"` = " + geneId + " AND `"+Field.username+"` = 'PUBLIC'");		
+							table.updateAnnotation(VariantIds::gene_id, geneId, Field.gene_comments_public, txt);
 							commentGeneTextArea.setText(txt);
 						}catch(Exception ex){
 							Tools.exception(ex);
@@ -302,20 +269,15 @@ public class DetailsBoxPublicAnnotations extends DetailsBox {
 							txt = newTxt;
 						}
 						txt += "\nLast modified by " + Highlander.getLoggedUser().getUsername() + " on "+df.format(System.currentTimeMillis())+".";
-						if (sampleAnnotationId >= 0){
-							Highlander.getDB().update(Schema.HIGHLANDER, 
-									"UPDATE " + analysis.getFromUserAnnotationsSamplesPublic()
-									+ "SET "+Field.sample_comments_public.getQueryWhereName(analysis, false)+" = '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "' "
-									+ "WHERE id = " + sampleAnnotationId);		
-						}else{
-							sampleAnnotationId = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-									"INSERT INTO " + analysis.getFromUserAnnotationsSamples()
-									+ "(`project_id`, `username`, `sample_comments`) " +
-									"VALUES ("+val_project_id+", 'PUBLIC', '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "')");
-						}
-						table.updateAnnotation(variantSampleId, Field.sample_comments_public, txt);
-						table.updateAnnotation(Field.project_id, val_project_id, Field.sample_comments_public, txt);
-						table.updateAnnotation(Field.sample, val_sample, Field.sample_comments_public, txt);
+						Highlander.getDB().insert(Schema.HIGHLANDER, 
+								"INSERT IGNORE INTO " + Table.quoted(Suffix.user_annotations_samples)
+								+ "(`"+Field.project_id+"`, `"+Field.username+"`, `sample_comments`) " +
+								"VALUES ("+projectId+", 'PUBLIC', '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "')");
+						Highlander.getDB().update(Schema.HIGHLANDER, 
+								"UPDATE " + Table.fromUserAnnotationsSamplesPublic()
+								+ "SET "+Field.sample_comments_public.getQueryWhereName(analysis, false)+" = '"+ Highlander.getDB().format(Schema.HIGHLANDER, txt) + "' "
+								+ "WHERE `"+Field.project_id+"` = " + projectId + " AND `"+Field.username+"` = 'PUBLIC'");		
+						table.updateAnnotation(VariantIds::project_id, projectId, Field.sample_comments_public, txt);
 						commentSampleTextArea.setText(txt);
 					}catch(Exception ex){
 						Tools.exception(ex);

@@ -51,6 +51,9 @@ import be.uclouvain.ngs.highlander.UI.table.MultiLineTableCellRenderer;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 
 /**
  * Run information
@@ -64,8 +67,8 @@ public class DetailsBoxRun extends DetailsBox {
 	private JTable table;
 	private boolean detailsLoaded = false;
 
-	public DetailsBoxRun(int variantId, DetailsPanel mainPanel){
-		this.variantSampleId = variantId;
+	public DetailsBoxRun(VariantIds variantIds, DetailsPanel mainPanel){
+		this.variantIds = variantIds;
 		this.mainPanel = mainPanel;
 		boolean visible = mainPanel.isBoxVisible(getTitle());						
 		initCommonUI(visible);
@@ -94,19 +97,10 @@ public class DetailsBoxRun extends DetailsBox {
 	@Override
 	protected void loadDetails(){
 		try{
-			int project_id = -1;			
-			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT project_id "
-					+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations() 
-					+	"WHERE variant_sample_id = " + variantSampleId
-					)) {
-				if (res.next()){
-					project_id = res.getInt("project_id");
-				}
-			}
+			int project_id = variantIds.project_id();			
 			if (project_id >= 0){
 				String[][] data = null;
-				try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * FROM projects WHERE project_id = " + project_id)) {
+				try (Results res = DB.select(Schema.HIGHLANDER, "SELECT * "+Table.from(Suffix.projects)+Table.join(Suffix.projects_info)+" WHERE "+Field.project_id+" = " + project_id)) {
 					ResultSetMetaData meta = res.getMetaData();
 					int rows = meta.getColumnCount();
 					data = new String[rows][2];

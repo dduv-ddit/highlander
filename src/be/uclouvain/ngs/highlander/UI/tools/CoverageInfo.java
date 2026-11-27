@@ -34,18 +34,22 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FileDialog;
+import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.ItemEvent;
+import java.awt.event.ItemListener;
 import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -54,19 +58,29 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
+import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.LineBorder;
+import javax.swing.border.TitledBorder;
+import javax.swing.event.ChangeEvent;
+import javax.swing.event.ChangeListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
@@ -90,8 +104,8 @@ import org.apache.poi.xssf.usermodel.XSSFColor;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.dialog.AskListOfFreeValuesDialog;
 import be.uclouvain.ngs.highlander.UI.dialog.AskListOfPossibleValuesDialog;
 import be.uclouvain.ngs.highlander.UI.dialog.ProfileTree;
@@ -103,27 +117,10 @@ import be.uclouvain.ngs.highlander.UI.table.HeatMap.ConversionMethod;
 import be.uclouvain.ngs.highlander.administration.users.User.UserData;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
-
-import java.util.Arrays;
-import java.awt.Insets;
-
-import javax.swing.JTextArea;
-import javax.swing.JRadioButton;
-
-import java.awt.FlowLayout;
-
-import javax.swing.ButtonGroup;
-import javax.swing.ScrollPaneConstants;
-import javax.swing.SpinnerNumberModel;
-import javax.swing.SwingConstants;
-import javax.swing.border.TitledBorder;
-import javax.swing.event.ChangeEvent;
-import javax.swing.event.ChangeListener;
-
-import java.awt.event.ItemListener;
-import java.awt.event.ItemEvent;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 
 public class CoverageInfo extends JFrame {
 
@@ -170,9 +167,9 @@ public class CoverageInfo extends JFrame {
 	public CoverageInfo(){
 		try{
 			coverages.clear();
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SHOW COLUMNS FROM " + Highlander.getCurrentAnalysis().getFromCoverage())) {
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SHOW COLUMNS " + Table.from(Suffix._coverage, Highlander.getCurrentAnalysis()))) {
 				while(res.next()){
-					String col = Highlander.getDB().getDescribeColumnName(Schema.HIGHLANDER, res);
+					String col = Highlander.getDB().getDescribeColumnName(res);
 					if (col.startsWith("num_pos_")){
 						coverages.add(col.substring("num_pos_".length()));
 					}
@@ -759,11 +756,11 @@ public class CoverageInfo extends JFrame {
 			}
 			if (rdbtnGroup.isSelected()){
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT sample FROM projects JOIN pathologies USING (pathology_id) WHERE pathology IN ("+HighlanderDatabase.makeSqlList(samples, String.class)+")"
+						Table.selectFrom(Stream.of(Field.sample), Stream.of(Field.pathology), null) + " WHERE pathology IN ("+HighlanderDatabase.makeSqlList(samples, String.class)+")"
 						)) {
 					samples.clear();
 					while(res.next()) {
-						samples.add(res.getString("sample").toUpperCase());
+						samples.add(res.getString(Field.sample.getName()).toUpperCase());
 					}
 				}
 			}
@@ -775,11 +772,12 @@ public class CoverageInfo extends JFrame {
 			for (String cov : coverages) {
 				query.append(", (`num_pos_"+cov+"`/(`end`-`start`)) as "+cov);
 			}
-			query.append(" FROM " + Highlander.getCurrentAnalysis().getFromCoverageRegions()
-						+ Highlander.getCurrentAnalysis().getJoinCoverage()
-						+ "JOIN `projects` USING (`project_id`) "
-						+ "JOIN `projects_analyses` USING (project_id) "
-						+ "JOIN `pathologies` USING (pathology_id) "
+			query.append(" " + Table.from(Suffix._coverage_regions, Highlander.getCurrentAnalysis())
+						+ Table.join(Suffix._coverage, Highlander.getCurrentAnalysis())
+						+ Table.join(Suffix.projects, Highlander.getCurrentAnalysis())
+						+ Table.join(Suffix.projects_info, Highlander.getCurrentAnalysis())
+						+ Table.join(Suffix.projects_analyses, Highlander.getCurrentAnalysis())
+						+ Table.join(Suffix.pathologies, Highlander.getCurrentAnalysis())
 						);
 			/*
 			 * To fetch genes present in coverage_regions but not in coverage
@@ -789,7 +787,7 @@ public class CoverageInfo extends JFrame {
 			 * but all regions should be fetch, this query will be useful again.
 			 * Note that the rest of fetchData() an fillTable() already take care of everything (NULL values)
 			 * 
-			query.append(" FROM " + Highlander.getCurrentAnalysis().getFromCoverageRegions()
+			query.append(" FROM " + Table.getFrom(Suffix._coverage_regions, Highlander.getCurrentAnalysis())
 					+ Highlander.getCurrentAnalysis().getJoinCoverage()
 					+ "LEFT JOIN `projects` USING (`project_id`) "
 					+ "LEFT JOIN `projects_analyses` USING (project_id) "

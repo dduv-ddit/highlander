@@ -35,6 +35,7 @@ import java.awt.Component;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import javax.swing.JLabel;
 import javax.swing.JTable;
@@ -52,6 +53,9 @@ import be.uclouvain.ngs.highlander.UI.table.MultiLineTableCellRenderer;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 
 /**
  * Coverage data for the gene and sample
@@ -65,8 +69,8 @@ public class DetailsBoxCoverage extends DetailsBox {
 	private JTable table;
 	private boolean detailsLoaded = false;
 
-	public DetailsBoxCoverage(int variantId, DetailsPanel mainPanel){
-		this.variantSampleId = variantId;
+	public DetailsBoxCoverage(VariantIds variantIds, DetailsPanel mainPanel){
+		this.variantIds = variantIds;
 		this.mainPanel = mainPanel;
 		boolean visible = mainPanel.isBoxVisible(getTitle());						
 		initCommonUI(visible);
@@ -92,30 +96,28 @@ public class DetailsBoxCoverage extends DetailsBox {
 		return detailsLoaded;
 	}
 
+	//TODO BUG - to correct when coverage solution is fixed
 	@Override
 	protected void loadDetails(){
 		try{
-			int project_id = -1;			
+			int project_id = variantIds.project_id();			
 			String pathology = "", gene_symbol = "", sample = "";
 			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT project_id, gene_symbol, pathology, sample "
-					+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-					+ Highlander.getCurrentAnalysis().getJoinProjects()
-					+ Highlander.getCurrentAnalysis().getJoinPathologies()
-					+	" WHERE variant_sample_id = " + variantSampleId
+					Table.selectFrom(Stream.of(Field.gene_symbol, Field.pathology, Field.sample), Stream.of(Field.gene_id, Field.project_id), Highlander.getCurrentAnalysis())
+					+	" WHERE "+Field.gene_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = " + variantIds.gene_id()
+					+	" WHERE "+Field.project_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = " + variantIds.project_id()
 					)){
 				if (res.next()){
-					project_id = res.getInt("project_id");
-					pathology = res.getString("pathology");
-					gene_symbol = res.getString("gene_symbol");
-					sample = res.getString("sample");
+					pathology = res.getString(Field.pathology.getName());
+					gene_symbol = res.getString(Field.gene_symbol.getName());
+					sample = res.getString(Field.sample.getName());
 				}
 			}
 			if (project_id >= 0){
 				List<String> coverages = new ArrayList<String>();
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SHOW COLUMNS FROM " + Highlander.getCurrentAnalysis().getFromCoverage())) {
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SHOW COLUMNS " + Table.from(Suffix._coverage, Highlander.getCurrentAnalysis()))) {
 					while(res.next()){
-						String col = Highlander.getDB().getDescribeColumnName(Schema.HIGHLANDER, res);
+						String col = Highlander.getDB().getDescribeColumnName(res);
 						if (col.startsWith("num_pos_")){
 							coverages.add(col.substring("num_pos_".length()));
 						}
@@ -140,8 +142,8 @@ public class DetailsBoxCoverage extends DetailsBox {
 					}
 				}
 				row = 0;
-				try (Results res = DB.select(Schema.HIGHLANDER, "SELECT coverage_wo_dup FROM projects " +
-						"WHERE project_id = " + project_id)){
+				try (Results res = DB.select(Schema.HIGHLANDER, 
+						"SELECT coverage_wo_dup " + Table.from(Suffix.projects_info) + " WHERE "+Field.project_id+" = " + project_id)){
 					if (res.next()){
 						data[row++][1] = ""+res.getInt("coverage_wo_dup");
 					}
@@ -153,10 +155,10 @@ public class DetailsBoxCoverage extends DetailsBox {
 					}
 					query += "SUM(`end`-`start`) as length, "
 								+ "SUM(mean_depth*(`end`-`start`)) as depth "
-								+ "FROM " + Highlander.getCurrentAnalysis().getFromCoverageRegions()
-								+ Highlander.getCurrentAnalysis().getJoinCoverage()
-								+	"WHERE project_id = " + project_id + " AND gene_symbol = '"+gene_symbol+"' "
-								+ "GROUP BY gene_symbol";
+								+ Table.from(Suffix._coverage_regions, Highlander.getCurrentAnalysis())
+								+ Table.join(Suffix._coverage, Highlander.getCurrentAnalysis())
+								+	"WHERE "+Field.project_id+" = " + project_id + " AND "+Field.gene_symbol+" = '"+gene_symbol+"' "
+								+ "GROUP BY "+Field.gene_symbol;
 					try (Results res = DB.select(Schema.HIGHLANDER, query)){
 						if (res.next()){
 							double length = res.getDouble("length");
@@ -177,15 +179,16 @@ public class DetailsBoxCoverage extends DetailsBox {
 					for (String cov : coverages) {
 						query += "SUM(num_pos_"+cov+") as "+cov+", ";
 					}
-					query +=  "project_id, "
+					query +=  Field.project_id+", "
 							+ "SUM(`end`-`start`) as length, "
 							+ "SUM(mean_depth*(`end`-`start`)) as depth "
-							+ "FROM " + Highlander.getCurrentAnalysis().getFromCoverageRegions()
-							+ Highlander.getCurrentAnalysis().getJoinCoverage()
-							+ Highlander.getCurrentAnalysis().getJoinProjects()
-							+ Highlander.getCurrentAnalysis().getJoinPathologies()
-							+	"WHERE pathology = '" + pathology + "' AND gene_symbol = '"+gene_symbol+"' "
-							+ "GROUP BY gene_symbol, project_id";
+							+ Table.from(Suffix._coverage_regions, Highlander.getCurrentAnalysis())
+							+ Table.join(Suffix._coverage, Highlander.getCurrentAnalysis())
+							+ Table.join(Suffix.projects)
+							+ Table.join(Suffix.projects_info)
+							+ Table.join(Suffix.pathologies)
+							+	"WHERE "+Field.pathology+" = '" + pathology + "' AND "+Field.gene_symbol+" = '"+gene_symbol+"' "
+							+ "GROUP BY "+Field.gene_symbol+", "+Field.project_id;
 					try (Results res = DB.select(Schema.HIGHLANDER, query)){
 						while (res.next()){
 							double length = res.getDouble("length");
@@ -213,13 +216,13 @@ public class DetailsBoxCoverage extends DetailsBox {
 					for (String cov : coverages) {
 						query += "SUM(num_pos_"+cov+") as "+cov+", ";
 					}
-					query +=  "project_id, "
+					query +=  Field.project_id+", "
 							+ "SUM(`end`-`start`) as length, "
 							+ "SUM(mean_depth*(`end`-`start`)) as depth "
-							+ "FROM " + Highlander.getCurrentAnalysis().getFromCoverageRegions()
-							+ Highlander.getCurrentAnalysis().getJoinCoverage()
-							+	"WHERE gene_symbol = '"+gene_symbol+"' "
-							+ "GROUP BY gene_symbol, project_id";
+							+ Table.from(Suffix._coverage_regions, Highlander.getCurrentAnalysis())
+							+ Table.join(Suffix._coverage, Highlander.getCurrentAnalysis())
+							+	"WHERE "+Field.gene_symbol+" = '"+gene_symbol+"' "
+							+ "GROUP BY "+Field.gene_symbol+", "+Field.project_id;
 					try (Results res = DB.select(Schema.HIGHLANDER, query)){
 						while (res.next()){
 							double length = res.getDouble("length");

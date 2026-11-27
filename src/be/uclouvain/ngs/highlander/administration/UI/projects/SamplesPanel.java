@@ -41,6 +41,7 @@ import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -72,9 +73,12 @@ import be.uclouvain.ngs.highlander.UI.misc.WrapLayout;
 import be.uclouvain.ngs.highlander.administration.UI.ManagerPanel;
 import be.uclouvain.ngs.highlander.administration.UI.ProjectManager;
 import be.uclouvain.ngs.highlander.administration.UI.Sample;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.Field.SampleType;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 
 /**
 * @author Raphael Helaers
@@ -321,15 +325,17 @@ public class SamplesPanel extends ManagerPanel {
 			};
 			Object[][] data;
 				List<Object[]> arrayList = new ArrayList<Object[]>();
-				try (Results res = DB.select(Schema.HIGHLANDER, "SELECT GROUP_CONCAT(DISTINCT a.analysis) as analyses, p.*"+
+				try (Results res = DB.select(Schema.HIGHLANDER, 
+						"SELECT GROUP_CONCAT(DISTINCT a.analysis) as analyses, p.*, pi.*"+
 						", pathology, population" + 
-						", p2.sample as normal_sample "+
-						"FROM projects as p " +
-						"JOIN pathologies USING (pathology_id) " +
-						"LEFT JOIN populations USING (population_id) " +
-						"LEFT JOIN projects_analyses as a USING (project_id) " +
-						"LEFT JOIN projects as p2 ON p.normal_id = p2.project_id " +
-						"GROUP BY p.project_id")){
+						", p2.sample as normal_sample "
+						+ Table.from(Suffix.projects) + " as p "
+						+ Table.join(Suffix.projects_info, "pi")
+						+ Table.join(Suffix.pathologies)
+						+ Table.join(Suffix.populations)
+						+ Table.join(Suffix.projects_analyses, "a")
+						+ "LEFT JOIN " + Table.quoted(Suffix.projects) + " as p2 ON pi.normal_id = p2.project_id "
+						+ "GROUP BY p.project_id")){
 					while(res.next()){
 						Object[] array = new Object[headers.length];
 						for (int col=0 ; col < headers.length ; col++){
@@ -539,9 +545,9 @@ public class SamplesPanel extends ManagerPanel {
 					if (value == null) {
 						JOptionPane.showMessageDialog(new JFrame(), "Family is mandatory and cannot be deleted.", "Validate sample", JOptionPane.ERROR_MESSAGE, Img.Updater.getScaledIcon(64));
 					}else {
-						DB.update(Schema.HIGHLANDER, "UPDATE projects SET" +
-								" `family` = '"+DB.format(Schema.HIGHLANDER, value.toString().trim())+"'" +
-								" WHERE project_id = " + project_id);
+						DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects)+" SET" +
+								" "+Field.family+" = '"+DB.format(Schema.HIGHLANDER, value.toString().trim())+"'" +
+								" WHERE "+Field.project_id+" = " + project_id);
 						data[row][col] = value;
 					}
 					break;
@@ -549,9 +555,9 @@ public class SamplesPanel extends ManagerPanel {
 					if (value == null) {
 						JOptionPane.showMessageDialog(new JFrame(), "Individual is mandatory and cannot be deleted.", "Validate sample", JOptionPane.ERROR_MESSAGE, Img.Updater.getScaledIcon(64));
 					}else {
-						DB.update(Schema.HIGHLANDER, "UPDATE projects SET" +
-								" `individual` = '"+DB.format(Schema.HIGHLANDER, value.toString().trim())+"'" +
-								" WHERE project_id = " + project_id);
+						DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects)+" SET" +
+								" "+Field.individual+" = '"+DB.format(Schema.HIGHLANDER, value.toString().trim())+"'" +
+								" WHERE "+Field.project_id+" = " + project_id);
 						data[row][col] = value;
 					}
 					break;
@@ -563,14 +569,16 @@ public class SamplesPanel extends ManagerPanel {
 						if (!oldName.equals(value.toString().trim())) {
 							int res = JOptionPane.showConfirmDialog(SamplesPanel.this, "Are you sure you want to rename sample " + oldName +" to " + value.toString().trim() + " ? \nFiles and directories on server will be renamed accordingly !", "Rename sample", JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE, Img.Question.getScaledIcon(64));
 							if (res == JOptionPane.YES_OPTION){
-								DB.update(Schema.HIGHLANDER, "UPDATE projects SET" +
-										" `sample` = '"+DB.format(Schema.HIGHLANDER, value.toString().trim())+"'" +
-										" WHERE project_id = " + project_id);
+								DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects)+" SET" +
+										" "+Field.sample+" = '"+DB.format(Schema.HIGHLANDER, value.toString().trim())+"'" +
+										" WHERE "+Field.project_id+" = " + project_id);
 								data[row][col] = value;
 								if (data[row][getColumn("analyses")] != null) {
 									String[] analyses = data[row][getColumn("analyses")].toString().split(",");
 									for (String analysis : analyses) {
-										DB.update(Schema.HIGHLANDER, "UPDATE `"+analysis+"_possible_values` SET `value` = '"+DB.format(Schema.HIGHLANDER, value.toString().trim())+"' WHERE `field` = 'sample' AND `value` = '"+oldName+"'");
+										//NB: `_possible_values` is an ANALYSIS-level table (Suffix._possible_values), but here `analysis` is a raw String label, 
+										//not an AnalysisFull object, so Table.get(Suffix, AnalysisFull) cannot be used directly in this loop.
+										DB.update(Schema.HIGHLANDER, "UPDATE `"+analysis+"_possible_values` SET `value` = '"+DB.format(Schema.HIGHLANDER, value.toString().trim())+"' WHERE "+Field.field+" = '"+Field.sample+"' AND `value` = '"+oldName+"'");
 									}
 									Sample.renameOnServer(manager, project_id, oldName, analyses);
 								}
@@ -582,9 +590,9 @@ public class SamplesPanel extends ManagerPanel {
 					if (value == null) {
 						JOptionPane.showMessageDialog(new JFrame(), "Index case is mandatory and cannot be deleted.", "Validate sample", JOptionPane.ERROR_MESSAGE, Img.Updater.getScaledIcon(64));
 					}else {
-						DB.update(Schema.HIGHLANDER, "UPDATE projects SET" +
+						DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects)+" SET" +
 								" `index_case` = "+Boolean.parseBoolean(value.toString().trim())+
-								" WHERE project_id = " + project_id);
+								" WHERE "+Field.project_id+" = " + project_id);
 						data[row][col] = value;
 					}
 					break;
@@ -593,9 +601,9 @@ public class SamplesPanel extends ManagerPanel {
 						JOptionPane.showMessageDialog(new JFrame(), "Pathology is mandatory and cannot be deleted.", "Validate sample", JOptionPane.ERROR_MESSAGE, Img.Updater.getScaledIcon(64));
 					}else {
 						int pathology_id = -1;
-						try (Results res = DB.select(Schema.HIGHLANDER, "SELECT pathology_id FROM pathologies WHERE pathology = '"+value.toString().trim()+"'")){
+						try (Results res = DB.select(Schema.HIGHLANDER, Table.selectFrom(Stream.of(Field.pathology_id), Stream.of(Field.pathology), null) + "WHERE "+Field.pathology+" = '"+value.toString().trim()+"'")){
 							if (res.next()) {
-								pathology_id = res.getInt("pathology_id");
+								pathology_id = res.getInt(Field.pathology_id.getName());
 							}else {
 								pathology_id = -1;
 							}
@@ -603,9 +611,9 @@ public class SamplesPanel extends ManagerPanel {
 							pathology_id = -1;
 						}
 						if (pathology_id != -1) {
-							DB.update(Schema.HIGHLANDER, "UPDATE projects SET" +
-									" `pathology_id` = "+pathology_id+
-									" WHERE project_id = " + project_id);
+							DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects)+" SET" +
+									" "+Field.pathology_id+" = "+pathology_id+
+									" WHERE "+Field.project_id+" = " + project_id);
 							data[row][col] = value;
 						}
 					}
@@ -613,9 +621,9 @@ public class SamplesPanel extends ManagerPanel {
 				case "population":
 					int population_id = -1;
 					if (value != null) {
-						try (Results res = DB.select(Schema.HIGHLANDER, "SELECT population_id FROM populations WHERE population = '"+value.toString().trim()+"'")){
+						try (Results res = DB.select(Schema.HIGHLANDER, Table.selectFrom(Stream.of(Field.population_id), Stream.of(Field.population), null) + "WHERE "+Field.population+" = '"+value.toString().trim()+"'")){
 							if (res.next()) {
-								population_id = res.getInt("population_id");
+								population_id = res.getInt(Field.population_id.getName());
 							}else {
 								population_id = -1;
 							}
@@ -623,32 +631,32 @@ public class SamplesPanel extends ManagerPanel {
 							population_id = -1;
 						}					
 					}
-					DB.update(Schema.HIGHLANDER, "UPDATE projects SET" +
-							" `population_id` = "+((population_id != -1)?population_id:"NULL") +
-							" WHERE project_id = " + project_id);
+					DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects)+" SET" +
+							" "+Field.population_id+" = "+((population_id != -1)?population_id:"NULL") +
+							" WHERE "+Field.project_id+" = " + project_id);
 					data[row][col] = value;
 					break;
 				case "sample_type":
 					if (value == null) {
 						JOptionPane.showMessageDialog(new JFrame(), "Sample type is mandatory and cannot be deleted.", "Validate sample", JOptionPane.ERROR_MESSAGE, Img.Updater.getScaledIcon(64));
 					}else {
-						DB.update(Schema.HIGHLANDER, "UPDATE projects SET" +
-								" `sample_type` = '"+value.toString().trim()+"'" +
-								" WHERE project_id = " + project_id);
+						DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects)+" SET" +
+								" "+Field.sample_type+" = '"+value.toString().trim()+"'" +
+								" WHERE "+Field.project_id+" = " + project_id);
 						data[row][col] = value;
 					}
 					break;
 				case "normal_id":
 					int normal_id = (value == null) ? -1 : Integer.parseInt(value.toString().trim());
-					DB.update(Schema.HIGHLANDER, "UPDATE projects SET" +
+					DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects)+" SET" +
 							" `normal_id` = "+((normal_id != -1)?normal_id:"NULL") +
-							" WHERE project_id = " + project_id);
+							" WHERE "+Field.project_id+" = " + project_id);
 					data[row][col] = value;
 					break;
 				case "comments":
-					DB.update(Schema.HIGHLANDER, "UPDATE projects SET" +
+					DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects)+" SET" +
 							" `comments` = '"+((value == null)?"":DB.format(Schema.HIGHLANDER, value.toString()))+"'" +
-							" WHERE project_id = " + project_id);
+							" WHERE "+Field.project_id+" = " + project_id);
 					data[row][col] = value;
 					break;
 				case "project_id":
@@ -663,6 +671,7 @@ public class SamplesPanel extends ManagerPanel {
 				ProjectManager.toConsole(ex);
 			}
 		}
+
 
 		@Override
 		public boolean isCellEditable(int rowIndex, int columnIndex) {

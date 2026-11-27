@@ -57,6 +57,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.ToLongFunction;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 import javax.swing.JButton;
@@ -113,11 +116,14 @@ import be.uclouvain.ngs.highlander.database.Field.SampleType;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.database.VariantResults;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Interval;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.Zygosity;
 import be.uclouvain.ngs.highlander.datatype.SortingCriterion;
+import be.uclouvain.ngs.highlander.datatype.Variant.Zygosity;
 
 
 public class VariantsTable extends JPanel {
@@ -164,7 +170,7 @@ public class VariantsTable extends JPanel {
 	private void initUI(boolean bottomBarVisible) throws Exception {
 		setLayout(new BorderLayout());
 		columnModel = new XTableColumnModel();
-		VariantsTableModel model = new VariantsTableModel(new Field[0],new Object[0][0],new int[0],new String[0]);
+		VariantsTableModel model = new VariantsTableModel(new Field[0],new Object[0][0],new VariantIds[0]);
 		sorter = new TableRowSorter<VariantsTableModel>(model);
 		table = new JTable(model){
 			@Override
@@ -225,7 +231,7 @@ public class VariantsTable extends JPanel {
 			public void valueChanged(ListSelectionEvent event) {
 				if (event.getValueIsAdjusting())
 					return;
-				List<Integer> selection = getSelectedVariantsId();
+				List<VariantIds> selection = getSelectedVariantsIds();
 				if (!selection.isEmpty()){
 					mainFrame.getDetailsPanel().setSelection(selection.get(0), VariantsTable.this);
 				}
@@ -331,7 +337,7 @@ public class VariantsTable extends JPanel {
 			public void run() {
 				HighlanderDatabase DB = Highlander.getDB();
 				try{
-					while (!DB.getDataSource(Schema.HIGHLANDER).isClosed()){
+					while (!DB.getDataSource().isClosed()){
 						boolean soft = false; 
 						boolean hard = false; 
 						try (Results res = DB.select(Schema.HIGHLANDER, "SELECT update_soft, update_hard FROM main", false)) {
@@ -364,14 +370,18 @@ public class VariantsTable extends JPanel {
 		String numSample = "";
 		try{
 			Map<SampleType, Integer> map = new TreeMap<>();
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-					"SELECT sample_type, COUNT(*) as ct "
-							+ "FROM projects JOIN projects_analyses USING (project_id) "
-							+ "JOIN pathologies USING (pathology_id) "
-							+ "WHERE analysis = '"+Highlander.getCurrentAnalysis()+"' "
-							+ "GROUP BY sample_type")) {
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER,
+					"SELECT "
+							+ Field.sample_type + ", "
+							+ "COUNT(*) as ct "
+							+ Table.from(Suffix.projects)
+							+ Table.join(Suffix.projects_info)
+							+ Table.join(Suffix.projects_analyses)
+							+ Table.join(Suffix.pathologies)
+							+ "WHERE "+Field.analysis+" = '"+Highlander.getCurrentAnalysis()+"' "
+							+ "GROUP BY " + Field.sample_type)) {
 				while (res.next()){
-					SampleType type = SampleType.valueOf(res.getString("sample_type"));
+					SampleType type = SampleType.valueOf(res.getString(Field.sample_type.getName()));
 					int num = res.getInt("ct");
 					map.put(type, num);
 				}
@@ -424,15 +434,13 @@ public class VariantsTable extends JPanel {
 
 	public static class VariantsTableModel	extends AbstractTableModel {
 		private Object[][] data;
-		private int[] id;
-		private String[] uniqueVariant;
+		private VariantIds[] variants;
 		private Field[] headers;
 
-		public VariantsTableModel(Field[] headers, Object[][] data, int[] id, String[] uniqueVariant) throws Exception {    	
+		public VariantsTableModel(Field[] headers, Object[][] data, VariantIds[] variants) throws Exception {    	
 			this.data = data;
 			this.headers = headers;
-			this.id = id;
-			this.uniqueVariant = uniqueVariant;
+			this.variants = variants;
 		}
 
 		@Override
@@ -479,69 +487,76 @@ public class VariantsTable extends JPanel {
 			return data[row][col];
 		}
 
-		public List<Integer> getVariantIds(){
-			List<Integer> list = new ArrayList<Integer>(id.length);
-			for (int i : id) list.add(i);
+		public List<VariantIds> getVariantIds(){
+			List<VariantIds> list = new ArrayList<VariantIds>(variants.length);
+			for (VariantIds i : variants) list.add(i);
 			return list;
 		}
 
-		public int getVariantId(int row){
-			return id[row];
-		}
-
-		public String getVariantUniqueLabel(int row){
-			return uniqueVariant[row];
+		public VariantIds getVariantIds(int row){
+			return variants[row];
 		}
 		
-		public void setAnnotation(int variantSampleId, Field fieldToModify, Object valueToModify){
-			for (int i=0 ; i < id.length ; i++){
-				if (id[i] == variantSampleId) {
+		public long getVariantGeneProjectId(int row){
+			return variants[row].variant_gene_project_id();
+		}
+
+		public long getVariantGeneId(int row){
+			return variants[row].variant_gene_id();
+		}
+		
+		public long getVariantProjectId(int row){
+			return variants[row].variant_project_id();
+		}
+		
+		public long getVariantId(int row){
+			return variants[row].variant_id();
+		}
+		
+		public long getGeneId(int row){
+			return variants[row].gene_id();
+		}
+		
+		public long getProjectId(int row){
+			return variants[row].project_id();
+		}
+		
+		private void setAnnotation(ToLongFunction<VariantIds> idSelector, long idValue, Field fieldToModify, Object valueToModify) {
+			for (int i = 0; i < variants.length; i++) {
+				if (idSelector.applyAsLong(variants[i]) == idValue) {
 					int j = getColumnIndex(fieldToModify);
-					if (j >= 0){
+					if (j >= 0) {
 						data[i][j] = valueToModify;
 						final int row = i;
-						SwingUtilities.invokeLater(new Runnable(){
-							@Override
-							public void run(){
-								try{
-									fireTableRowsUpdated(row,row);
-								}catch(Exception ex){
-									Tools.exception(ex);
-								}
+						SwingUtilities.invokeLater(() -> {
+							try {
+								fireTableRowsUpdated(row, row);
+							} catch (Exception ex) {
+								Tools.exception(ex);
 							}
 						});
 					}
-					break;
 				}
 			}
 		}
 
-		public void setAnnotation(String chr, int pos, int length, String reference, String alternative, String geneSymbol, Field fieldToModify, Object valueToModify){
-			try{
-				int k = getColumnIndex(Field.gene_symbol);
-				if (k >= 0){
-					for (int i=0 ; i < id.length ; i++){
-						if (data[i][k] != null && data[i][k].equals(geneSymbol) && uniqueVariant[i].equals(chr+"-"+pos+"-"+length+"-"+reference+"-"+alternative)) {
-							int j = getColumnIndex(fieldToModify);
-							if (j >= 0){
-								data[i][j] = valueToModify;
-								final int row = i;
-								SwingUtilities.invokeLater(new Runnable(){
-									@Override
-									public void run(){
-										try{
-											fireTableRowsUpdated(row,row);
-										}catch(Exception ex){
-											Tools.exception(ex);
-										}
-									}
-								});
+		private void setAnnotation(ToLongFunction<VariantIds> idSelector1, long idValue1, ToLongFunction<VariantIds> idSelector2, long idValue2, Field fieldToModify, Object valueToModify, long newVariantGeneProjectId) {
+			for (int i = 0; i < variants.length; i++) {
+				if (idSelector1.applyAsLong(variants[i]) == idValue1 && idSelector2.applyAsLong(variants[i]) == idValue2) {
+					variants[i] = new VariantIds(newVariantGeneProjectId, variants[i].variant_gene_id(), variants[i].variant_project_id(), variants[i].variant_id(), variants[i].gene_id(), variants[i].project_id());
+					int j = getColumnIndex(fieldToModify);
+					if (j >= 0) {
+						data[i][j] = valueToModify;
+						final int row = i;
+						SwingUtilities.invokeLater(() -> {
+							try {
+								fireTableRowsUpdated(row, row);
+							} catch (Exception ex) {
+								Tools.exception(ex);
 							}
-						}
+						});
 					}
 				}
-			}catch(Exception ex){
-				Tools.exception(ex);
 			}
 		}
 		
@@ -549,7 +564,7 @@ public class VariantsTable extends JPanel {
 			try{
 				int k = getColumnIndex(conditionField);
 				if (k >= 0){
-					for (int i=0 ; i < id.length ; i++){
+					for (int i=0 ; i < variants.length ; i++){
 						if (data[i][k] != null && data[i][k].equals(conditionValue)) {
 							int j = getColumnIndex(fieldToModify);
 							if (j >= 0){
@@ -574,9 +589,9 @@ public class VariantsTable extends JPanel {
 			}
 		}
 
-		public Object[] getRow(int variantId){
-			for (int i=0 ; i < id.length ; i++){
-				if (id[i] == variantId) return data[i];
+		public Object[] getRow(VariantIds variantGeneProjectId){
+			for (int i=0 ; i < variants.length ; i++){
+				if (variants[i].variant_id() == variantGeneProjectId.variant_id() && variants[i].gene_id() == variantGeneProjectId.gene_id() && variants[i].project_id() == variantGeneProjectId.project_id()) return data[i];
 			}
 			return null;
 		}
@@ -600,12 +615,12 @@ public class VariantsTable extends JPanel {
 		return (table.getRowCount() == 0);
 	}
 
-	public void updateAnnotation(int variantId, Field fieldToModify, Object valueToModify){
-		((VariantsTableModel)table.getModel()).setAnnotation(variantId, fieldToModify, valueToModify);
+	public void updateAnnotation(ToLongFunction<VariantIds> idSelector, long idValue, Field fieldToModify, Object valueToModify){
+		((VariantsTableModel)table.getModel()).setAnnotation(idSelector, idValue, fieldToModify, valueToModify);
 	}
-
-	public void updateAnnotation(String chr, int pos, int length, String reference, String alternative, String geneSymbol, Field fieldToModify, Object valueToModify){
-		((VariantsTableModel)table.getModel()).setAnnotation(chr, pos, length, reference, alternative, geneSymbol, fieldToModify, valueToModify);
+	
+	public void updateAnnotation(ToLongFunction<VariantIds> idSelector1, long idValue1, ToLongFunction<VariantIds> idSelector2, long idValue2, Field fieldToModify, Object valueToModify, long newVariantGeneProjectId){
+		((VariantsTableModel)table.getModel()).setAnnotation(idSelector1, idValue1, idSelector2, idValue2, fieldToModify, valueToModify, newVariantGeneProjectId);
 	}
 	
 	public void updateAnnotation(Field conditionField, Object conditionValue, Field fieldToModify, Object valueToModify){
@@ -632,7 +647,7 @@ public class VariantsTable extends JPanel {
 		return ((VariantsTableModel)table.getModel()).getColumnIndex(field);
 	}
 
-	public Object[] getRow(int id){
+	public Object[] getRow(VariantIds id){
 		return ((VariantsTableModel)table.getModel()).getRow(id);
 	}
 
@@ -642,7 +657,7 @@ public class VariantsTable extends JPanel {
 			@Override
 			public void run(){
 				try{
-					VariantsTableModel model = new VariantsTableModel(variantResults.headers, variantResults.data, variantResults.id, variantResults.variant);
+					VariantsTableModel model = new VariantsTableModel(variantResults.headers, variantResults.data, variantResults.variantIds);
 					sorter = new TableRowSorter<VariantsTableModel>(model);
 					table.setModel(model);					
 					table.setRowSorter(sorter);
@@ -697,6 +712,11 @@ public class VariantsTable extends JPanel {
 	public void setSorting(List<SortingCriterion> sortItems){
 		sortKeys.clear();
 		VariantsTableModel model = (VariantsTableModel)table.getModel();
+		//for natural sorting of columns like chromosome names
+		for (Field field : new Field[]{Field.chr, Field.gene_symbol, Field.sample}) {
+			int index = model.getColumnIndex(field);
+			if (index != -1) sorter.setComparator(index, new Tools.NaturalOrderComparator(true));
+		}
 		for (SortingCriterion item  : sortItems){	
 			if (model.getColumnIndex(item.getField()) != -1) {
 				sortKeys.add(new SortKey(table.convertColumnIndexToModel(table.getColumnModel().getColumnIndex(item.getFieldName())), item.getSortOrder()));
@@ -830,30 +850,17 @@ public class VariantsTable extends JPanel {
 		return set;	
 	}
 
-	public List<Integer> getAllVariantsIds(){
+	public List<VariantIds> getAllVariantsIds(){
 		VariantsTableModel model = (VariantsTableModel)table.getModel();
 		return model.getVariantIds();
 	}
 
-	public List<Integer> getSelectedVariantsId(){
-		List<Integer> selection = new ArrayList<Integer>();
+	public List<VariantIds> getSelectedVariantsIds(){
+		List<VariantIds> selection = new ArrayList<VariantIds>();
 		try{
 			VariantsTableModel model = (VariantsTableModel)table.getModel();
 			for (int row : table.getSelectedRows()){
-				selection.add(model.getVariantId(table.convertRowIndexToModel(row)));
-			}
-		}catch(Exception ex){
-			Tools.exception(ex);
-		}
-		return selection;
-	}
-
-	public List<String> getSelectedUniqueVariantId() {
-		List<String> selection = new ArrayList<String>();
-		try{
-			VariantsTableModel model = (VariantsTableModel)table.getModel();
-			for (int row : table.getSelectedRows()){
-				selection.add(model.getVariantUniqueLabel(table.convertRowIndexToModel(row)));
+				selection.add(model.getVariantIds(table.convertRowIndexToModel(row)));
 			}
 		}catch(Exception ex){
 			Tools.exception(ex);
@@ -861,8 +868,8 @@ public class VariantsTable extends JPanel {
 		return selection;
 	}
 	
-	public String getUniqueVariantId(int row) {
-		return ((VariantsTableModel)table.getModel()).getVariantUniqueLabel(table.convertRowIndexToModel(row));
+	public VariantIds getVariantIds(int row) {
+		return ((VariantsTableModel)table.getModel()).getVariantIds(table.convertRowIndexToModel(row));
 	}
 	
 	public void setRowSelectionAllowed(boolean allow){
@@ -983,16 +990,16 @@ public class VariantsTable extends JPanel {
 				else cNOTEXPORTED.add(c);
 			}
 		}
-		Map<String,Set<Integer>> samples = new TreeMap<>(); // sample -> [set of variant_ids] 
-		Map<String, Map<Integer,Map<String,Map<String,Set<Integer>>>>> variantsIds = new HashMap<>(); // chromosome (need to be sorted by hand !) -> position -> reference -> alternative -> [set of variant_ids]
-		Map<Integer, String> dbsnps = new HashMap<>(); // variant_id -> ID
-		Map<Integer, String> quals = new HashMap<>(); // variant_id -> QUAL
-		Map<Integer, String> filters = new HashMap<>(); // variant_id -> FILTER
-		Map<Integer, String> gts = new HashMap<>(); // variant_id -> GT
-		Map<Integer, String> adrefs = new HashMap<>(); // variant_id -> AD (ref)
-		Map<Integer, String> adalts = new HashMap<>(); // variant_id -> AD (alt)
-		Map<Integer, String> dps = new HashMap<>(); // variant_id -> DP
-		Map<Integer, Integer> rows = new HashMap<>(); // variant_id -> row id
+		Map<String,Set<Long>> samples = new TreeMap<>(); // sample -> [set of variant_ids] 
+		Map<String, Map<Integer,Map<String,Map<String,Set<Long>>>>> variantsIds = new HashMap<>(); // chromosome (need to be sorted by hand !) -> position -> reference -> alternative -> [set of variant_gene_project_id]
+		Map<Long, String> dbsnps = new HashMap<>(); // variant_id -> ID
+		Map<Long, String> quals = new HashMap<>(); // variant_id -> QUAL
+		Map<Long, String> filters = new HashMap<>(); // variant_id -> FILTER
+		Map<Long, String> gts = new HashMap<>(); // variant_id -> GT
+		Map<Long, String> adrefs = new HashMap<>(); // variant_id -> AD (ref)
+		Map<Long, String> adalts = new HashMap<>(); // variant_id -> AD (alt)
+		Map<Long, String> dps = new HashMap<>(); // variant_id -> DP
+		Map<Long, Integer> rows = new HashMap<>(); // variant_id -> row id
 		if (cCHR > -1 && 
 				cPOS > -1 && 
 				cREF > -1 && 
@@ -1013,22 +1020,22 @@ public class VariantsTable extends JPanel {
 					int position = Integer.parseInt(table.getValueAt(i, cPOS).toString());
 					String reference = table.getValueAt(i, cREF).toString();
 					String alternative = table.getValueAt(i, cALT).toString();
-					int variantId = model.getVariantId(i);
+					long variantId = model.getVariantGeneProjectId(i);
 					if (!samples.containsKey(sample)) {
-						samples.put(sample, new HashSet<Integer>());
+						samples.put(sample, new HashSet<Long>());
 					}
 					samples.get(sample).add(variantId);
 					if (!variantsIds.containsKey(chromosome)) {
-						variantsIds.put(chromosome, new TreeMap<Integer, Map<String,Map<String,Set<Integer>>>>());
+						variantsIds.put(chromosome, new TreeMap<Integer, Map<String,Map<String,Set<Long>>>>());
 					}
 					if (!variantsIds.get(chromosome).containsKey(position)) {
-						variantsIds.get(chromosome).put(position, new TreeMap<String,Map<String,Set<Integer>>>());
+						variantsIds.get(chromosome).put(position, new TreeMap<String,Map<String,Set<Long>>>());
 					}
 					if (!variantsIds.get(chromosome).get(position).containsKey(reference)) {
-						variantsIds.get(chromosome).get(position).put(reference, new TreeMap<String,Set<Integer>>());
+						variantsIds.get(chromosome).get(position).put(reference, new TreeMap<String,Set<Long>>());
 					}
 					if (!variantsIds.get(chromosome).get(position).get(reference).containsKey(alternative)) {
-						variantsIds.get(chromosome).get(position).get(reference).put(alternative, new TreeSet<Integer>());
+						variantsIds.get(chromosome).get(position).get(reference).put(alternative, new TreeSet<Long>());
 					}
 					variantsIds.get(chromosome).get(position).get(reference).get(alternative).add(variantId);
 					dbsnps.put(variantId, ((table.getValueAt(i, cID) != null) ? table.getValueAt(i, cID).toString() : missing));
@@ -1044,24 +1051,9 @@ public class VariantsTable extends JPanel {
 		}else {
 			//Need to fetch missing mandatory fields from the database
 			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-					"SELECT "
-							+Field.variant_sample_id.getQuerySelectName(analysis, false)+", "
-							+Field.chr.getQuerySelectName(analysis, false)+", "
-							+Field.pos.getQuerySelectName(analysis, false)+", "
-							+Field.reference.getQuerySelectName(analysis, false)+", "
-							+Field.alternative.getQuerySelectName(analysis, false)+", "
-							+Field.dbsnp_id.getQuerySelectName(analysis, false)+", "
-							+Field.confidence.getQuerySelectName(analysis, false)+", "
-							+Field.filters.getQuerySelectName(analysis, false)+", "
-							+Field.sample.getQuerySelectName(analysis, false)+", "
-							+Field.zygosity.getQuerySelectName(analysis, false)+", "
-							+Field.allelic_depth_ref.getQuerySelectName(analysis, false)+", "
-							+Field.allelic_depth_alt.getQuerySelectName(analysis, false)+", "
-							+Field.read_depth.getQuerySelectName(analysis, false)
-							+" FROM "+analysis.getFromSampleAnnotations()
-							+ analysis.getJoinProjects()
-							+ analysis.getJoinStaticAnnotations()
-							+" WHERE variant_sample_id in ("+HighlanderDatabase.makeSqlList(model.getVariantIds(), Integer.class)+")"
+					Table.selectFrom(Stream.of(Field.variant_project_id, Field.chr, Field.pos, Field.reference, Field.alternative, Field.variant_external_id, 
+							Field.confidence, Field.filters, Field.sample, Field.zygosity, Field.allelic_depth_ref, Field.allelic_depth_alt, Field.read_depth), analysis)
+							+" WHERE " + Field.variant_project_id.getQueryWhereName(analysis, false) + " in ("+HighlanderDatabase.makeSqlList(model.getVariantIds().stream().map(VariantIds::variant_project_id).collect(Collectors.toList()), Long.class)+")"
 					)){
 				while (res.next()) {
 					String sample = res.getString(Field.sample.getName()); 
@@ -1070,31 +1062,31 @@ public class VariantsTable extends JPanel {
 						int position = res.getInt(Field.pos.getName());
 						String reference = res.getString(Field.reference.getName());
 						String alternative = res.getString(Field.alternative.getName());
-						int variantId = res.getInt("variant_sample_id");
+						long variant_project_id = res.getInt(Field.variant_project_id.getName());
 						if (!samples.containsKey(sample)) {
-							samples.put(sample, new HashSet<Integer>());
+							samples.put(sample, new HashSet<Long>());
 						}
-						samples.get(sample).add(variantId);
+						samples.get(sample).add(variant_project_id);
 						if (!variantsIds.containsKey(chromosome)) {
-							variantsIds.put(chromosome, new TreeMap<Integer, Map<String,Map<String,Set<Integer>>>>());
+							variantsIds.put(chromosome, new TreeMap<Integer, Map<String,Map<String,Set<Long>>>>());
 						}
 						if (!variantsIds.get(chromosome).containsKey(position)) {
-							variantsIds.get(chromosome).put(position, new TreeMap<String,Map<String,Set<Integer>>>());
+							variantsIds.get(chromosome).put(position, new TreeMap<String,Map<String,Set<Long>>>());
 						}
 						if (!variantsIds.get(chromosome).get(position).containsKey(reference)) {
-							variantsIds.get(chromosome).get(position).put(reference, new TreeMap<String,Set<Integer>>());
+							variantsIds.get(chromosome).get(position).put(reference, new TreeMap<String,Set<Long>>());
 						}
 						if (!variantsIds.get(chromosome).get(position).get(reference).containsKey(alternative)) {
-							variantsIds.get(chromosome).get(position).get(reference).put(alternative, new TreeSet<Integer>());
+							variantsIds.get(chromosome).get(position).get(reference).put(alternative, new TreeSet<Long>());
 						}
-						variantsIds.get(chromosome).get(position).get(reference).get(alternative).add(variantId);
-						dbsnps.put(variantId, ((res.getString(Field.dbsnp_id.getName()) != null) ? res.getString(Field.dbsnp_id.getName()) : missing));
-						quals.put(variantId, ((res.getString(Field.confidence.getName()) != null) ? res.getString(Field.confidence.getName()) : missing));
-						filters.put(variantId, ((res.getString(Field.filters.getName()) != null) ? res.getString(Field.filters.getName()) : missing));
-						gts.put(variantId, ((res.getString(Field.zygosity.getName()) != null) ? res.getString(Field.zygosity.getName()) : missing));
-						adrefs.put(variantId, ((res.getString(Field.allelic_depth_ref.getName()) != null) ? res.getString(Field.allelic_depth_ref.getName()) : missing));
-						adalts.put(variantId, ((res.getString(Field.allelic_depth_alt.getName()) != null) ? res.getString(Field.allelic_depth_alt.getName()) : missing));
-						dps.put(variantId, ((res.getString(Field.read_depth.getName()) != null) ? res.getString(Field.read_depth.getName()) : missing));
+						variantsIds.get(chromosome).get(position).get(reference).get(alternative).add(variant_project_id);
+						dbsnps.put(variant_project_id, ((res.getString(Field.variant_external_id.getName()) != null) ? res.getString(Field.variant_external_id.getName()) : missing));
+						quals.put(variant_project_id, ((res.getString(Field.confidence.getName()) != null) ? res.getString(Field.confidence.getName()) : missing));
+						filters.put(variant_project_id, ((res.getString(Field.filters.getName()) != null) ? res.getString(Field.filters.getName()) : missing));
+						gts.put(variant_project_id, ((res.getString(Field.zygosity.getName()) != null) ? res.getString(Field.zygosity.getName()) : missing));
+						adrefs.put(variant_project_id, ((res.getString(Field.allelic_depth_ref.getName()) != null) ? res.getString(Field.allelic_depth_ref.getName()) : missing));
+						adalts.put(variant_project_id, ((res.getString(Field.allelic_depth_alt.getName()) != null) ? res.getString(Field.allelic_depth_alt.getName()) : missing));
+						dps.put(variant_project_id, ((res.getString(Field.read_depth.getName()) != null) ? res.getString(Field.read_depth.getName()) : missing));
 					}
 				}
 			}catch(Exception ex){
@@ -1102,7 +1094,7 @@ public class VariantsTable extends JPanel {
 				throw ex;
 			}
 			for (int i=0 ; i < nrow ; i++ ){
-				rows.put(model.getVariantId(i), i);
+				rows.put(model.getVariantGeneProjectId(i), i);
 			}
 		}
 		List<String> chromosomes = new ArrayList<>(variantsIds.keySet());
@@ -1113,7 +1105,7 @@ public class VariantsTable extends JPanel {
 			fw.write("##fileformat=VCFv4.3" + endline);
 			//FILTER
 			Set<String> possibleFilters = new TreeSet<>();
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` FROM "+analysis.getFromPossibleValues()+" WHERE `field` = 'filters'")) {
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` "+Table.from(Suffix._possible_values, analysis)+" WHERE `"+Field.field+"` = '"+Field.filters+"'")) {
 				while (res.next()) {
 					for (String f : res.getString(1).split(";")) {
 						possibleFilters.add(f);
@@ -1162,8 +1154,8 @@ public class VariantsTable extends JPanel {
 						fw.write(pos + columnDelimiter);
 						//ID
 						Set<String> distinctIds = new LinkedHashSet<String>();
-						for (Set<Integer> ids : variantsIds.get(chr).get(pos).get(ref).values()) {
-							int id = ids.iterator().next();
+						for (Set<Long> ids : variantsIds.get(chr).get(pos).get(ref).values()) {
+							long id = ids.iterator().next();
 							if (!dbsnps.get(id).equals(missing) && dbsnps.get(id).length() > 0) {
 								distinctIds.add(dbsnps.get(id));
 							}
@@ -1190,8 +1182,8 @@ public class VariantsTable extends JPanel {
 						//QUAL
 						double sumQuals = 0;
 						int numQuals = 0;
-						for (Set<Integer> ids : variantsIds.get(chr).get(pos).get(ref).values()) {
-							for (int id : ids) {
+						for (Set<Long> ids : variantsIds.get(chr).get(pos).get(ref).values()) {
+							for (long id : ids) {
 								if (!quals.get(id).equals(missing) && quals.get(id).length() > 0) {
 									numQuals++;
 									sumQuals += Double.parseDouble(quals.get(id));
@@ -1206,8 +1198,8 @@ public class VariantsTable extends JPanel {
 						fw.write(columnDelimiter);
 						//FILTER
 						Set<String> distinctFilters = new TreeSet<String>();
-						for (Set<Integer> ids : variantsIds.get(chr).get(pos).get(ref).values()) {
-							for (int id : ids) {
+						for (Set<Long> ids : variantsIds.get(chr).get(pos).get(ref).values()) {
+							for (long id : ids) {
 								if (!filters.get(id).equals(missing) && filters.get(id).length() > 0) {
 									for (String f : filters.get(id).split(";"))
 										if (!f.equalsIgnoreCase("PASS")) distinctFilters.add(f);
@@ -1230,8 +1222,8 @@ public class VariantsTable extends JPanel {
 							fw.write(table.getColumnName(info) + "=");
 							array = new String[variantsIds.get(chr).get(pos).get(ref).size()];
 							int k=0;
-							for (Set<Integer> ids : variantsIds.get(chr).get(pos).get(ref).values()) {
-								int id = ids.iterator().next();
+							for (Set<Long> ids : variantsIds.get(chr).get(pos).get(ref).values()) {
+								long id = ids.iterator().next();
 								Object o = table.getValueAt(rows.get(id), info);
 								if (o == null || o.toString().length() == 0) {
 									array[k++] = missing;
@@ -1256,12 +1248,12 @@ public class VariantsTable extends JPanel {
 							fw.write(columnDelimiter);
 							//GT:AD:DP
 							//Gather all alternatives of current sample with their variant_id
-							Map<Integer,String> altVarid = new TreeMap<>(); //  variant_id -> ALT
+							Map<Long,String> altVarid = new TreeMap<>(); //  variant_id -> ALT
 							Map<String,Integer> altNum = new TreeMap<>(); // ALT -> alt pos
 							int l = 1;
 							for (String alt : variantsIds.get(chr).get(pos).get(ref).keySet()) {
 								altNum.put(alt, l++);
-								Set<Integer> sampleId = new HashSet<>(variantsIds.get(chr).get(pos).get(ref).get(alt));
+								Set<Long> sampleId = new HashSet<>(variantsIds.get(chr).get(pos).get(ref).get(alt));
 								sampleId.retainAll(samples.get(sample));
 								if (!sampleId.isEmpty()) {
 									//Happens each time a variant span multiple genes
@@ -1283,7 +1275,7 @@ public class VariantsTable extends JPanel {
 								//DP
 								fw.write(".");
 							}else if (altVarid.size() == 1) {
-								int id = altVarid.keySet().iterator().next();
+								long id = altVarid.keySet().iterator().next();
 								Zygosity zig = Zygosity.valueOf(gts.get(id));
 								switch(zig) {
 								case Heterozygous:
@@ -1327,7 +1319,7 @@ public class VariantsTable extends JPanel {
 								array = new String[altNum.size()+1];
 								for (int i=0 ; i< array.length ; i++) array[i] = "0";
 								array[0] = adrefs.get(altVarid.keySet().iterator().next());
-								for (int id : altVarid.keySet()) {
+								for (long id : altVarid.keySet()) {
 									array[altNum.get(altVarid.get(id))] = adalts.get(id);
 								}
 								for (int i=0 ; i < array.length ; i++) {
@@ -1344,15 +1336,15 @@ public class VariantsTable extends JPanel {
 								int format = (j < 0) ? j : cFORMAT.get(j);
 								array = new String[variantsIds.get(chr).get(pos).get(ref).size()];
 								int k=0;
-								for (Set<Integer> ids : variantsIds.get(chr).get(pos).get(ref).values()) {
-									Set<Integer> sampleId = new HashSet<>(ids);
+								for (Set<Long> ids : variantsIds.get(chr).get(pos).get(ref).values()) {
+									Set<Long> sampleId = new HashSet<>(ids);
 									sampleId.retainAll(samples.get(sample));
 									if (sampleId.isEmpty()) {
 										array[k++] = missing;
 									}else{
 										//Happens each time a variant span multiple genes
 										//if (sampleId.size() > 1) System.err.println("Problem with format field of sample " + sample + " variant " + chr +":"+pos+", multiple variant ids for same variant");
-										int id = sampleId.iterator().next();
+										long id = sampleId.iterator().next();
 										Object o = table.getValueAt(rows.get(id), format);
 										if (o == null || o.toString().length() == 0) {
 											array[k++] = missing;
@@ -1463,15 +1455,13 @@ public class VariantsTable extends JPanel {
 						String ref = "";
 						if (idxSample == -1 || idxChr == -1 || idxPos == -1 || idxRef == -1) {
 							try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-									"SELECT sample, chr, pos, reference "
-											+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-											+ Highlander.getCurrentAnalysis().getJoinProjects()
-											+ "WHERE variant_sample_id = " + model.getVariantId(i))) {
+									Table.selectFrom(Stream.of(Field.sample, Field.chr, Field.pos, Field.reference), Stream.of(Field.variant_project_id), Highlander.getCurrentAnalysis())
+									+ "WHERE "+Field.variant_project_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = " + model.getVariantProjectId(i))) {
 								if (res.next()){
-									sample = res.getString("sample");
-									chr = res.getString("chr");
-									pos = res.getInt("pos");
-									ref = res.getString("reference");
+									sample = res.getString(Field.sample.getName());
+									chr = res.getString(Field.chr.getName());
+									pos = res.getInt(Field.pos.getName());
+									ref = res.getString(Field.reference.getName());
 								}
 							}
 						}else{
@@ -1482,13 +1472,14 @@ public class VariantsTable extends JPanel {
 						}
 						String normal = null;
 						try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-								"SELECT p2.sample "
-										+ "FROM projects as p "
-										+ "LEFT JOIN projects as p2 ON p.normal_id = p2.project_id "
-										+ "JOIN projects_analyses as pa ON p.project_id = pa.project_id "
-										+ "WHERE pa.analysis = '"+Highlander.getCurrentAnalysis()+"' AND p.sample = '"+sample+"'")) {
+								"SELECT p2."+Field.sample+" "
+										+ Table.from(Suffix.projects)+" as p "
+										+ Table.join(Suffix.projects_info, "pi")
+										+ "LEFT JOIN "+Table.quoted(Suffix.projects)+" as p2 ON pi.normal_id = p2."+Field.project_id+" "
+										+ "JOIN "+Table.quoted(Suffix.projects_analyses)+" as pa ON p."+Field.project_id+" = pa."+Field.project_id+" "
+										+ "WHERE pa."+Field.analysis+" = '"+Highlander.getCurrentAnalysis()+"' AND p."+Field.sample+" = '"+sample+"'")) {
 							if (res.next()){
-								normal = res.getString("p2.sample");
+								normal = res.getString("p2."+Field.sample);
 							}
 						}	
 						int c = table.getColumnCount();

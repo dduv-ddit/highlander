@@ -46,10 +46,12 @@ import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.administration.DbBuilder;
 import be.uclouvain.ngs.highlander.database.DBUtils;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.DBMS;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Gene;
 import be.uclouvain.ngs.highlander.datatype.Reference;
 
@@ -131,10 +133,8 @@ public class ExomeBed {
 			sb.append(((gene_symbol != null)?HighlanderDatabase.format(dbms, Schema.HIGHLANDER, gene_symbol):"")+"\t");
 			sb.append(((exon > 0)?exon:nullStr)+"\t");
 			sb.append(((intron > 0)?intron:nullStr)+"\t");
-			if (dbms == DBMS.hsqldb) sb.append(((utr)?"true":"false")+"\t");
-			else sb.append(((utr)?"1":"0")+"\t");
-			if (dbms == DBMS.hsqldb) sb.append(((coding)?"true":"false")+"\t");
-			else sb.append(((coding)?"1":"0")+"\t");
+			sb.append(((utr)?"1":"0")+"\t");
+			sb.append(((coding)?"1":"0")+"\t");
 			sb.append("\n");
 			return sb.toString();
 		}
@@ -195,7 +195,7 @@ public class ExomeBed {
 	 * @param analysis the Highlander [analysis]_coverage_regions table to populate. Set to null if you want to produce a bed file.
 	 * @throws Exception
 	 */
-	public static void generateBed(Reference referenceGenome, boolean includeNonChrContigs, Map<String, Boolean> biotypeToIncludeUTR, boolean includeCDS, boolean includeUTR, boolean addChr, boolean addEnsG, boolean addEnsT, File output, Analysis analysis) throws Exception {
+	public static void generateBed(Reference referenceGenome, boolean includeNonChrContigs, Map<String, Boolean> biotypeToIncludeUTR, boolean includeCDS, boolean includeUTR, boolean addChr, boolean addEnsG, boolean addEnsT, File output, AnalysisFull analysis) throws Exception {
 		generateBed(referenceGenome, getEnsemblGenesPerChr(referenceGenome, includeNonChrContigs), biotypeToIncludeUTR, includeCDS, includeUTR, addChr, addEnsG, addEnsT, output, analysis);
 	}
 
@@ -215,7 +215,7 @@ public class ExomeBed {
 	 * @param analysis the Highlander [analysis]_coverage_regions table to populate. Set to null if you want to produce a bed file.
 	 * @throws Exception
 	 */
-	public static void generateBed(Reference referenceGenome, Set<String> geneSymbols, Map<String, Boolean> biotypeToIncludeUTR, boolean includeCDS, boolean includeUTR, boolean addChr, boolean addEnsG, boolean addEnsT, File output, Analysis analysis) throws Exception {
+	public static void generateBed(Reference referenceGenome, Set<String> geneSymbols, Map<String, Boolean> biotypeToIncludeUTR, boolean includeCDS, boolean includeUTR, boolean addChr, boolean addEnsG, boolean addEnsT, File output, AnalysisFull analysis) throws Exception {
 		Map<String,Set<String>> genes = new TreeMap<>(new Tools.NaturalOrderComparator(true));
 		for (String geneSymbol : geneSymbols) {
 			String ensg = DBUtils.getEnsemblGene(referenceGenome, geneSymbol);
@@ -250,7 +250,7 @@ public class ExomeBed {
 	 * @param analysis the Highlander [analysis]_coverage_regions table to populate. Set to null if you want to produce a bed file.
 	 * @throws Exception
 	 */
-	public static void generateBed(Reference referenceGenome, Map<String,Set<String>> ensemblGenesPerChr, Map<String, Boolean> biotypeToIncludeUTR, boolean includeCDS, boolean includeUTR, boolean addChr, boolean addEnsG, boolean addEnsT, File output, Analysis analysis) throws Exception {
+	public static void generateBed(Reference referenceGenome, Map<String,Set<String>> ensemblGenesPerChr, Map<String, Boolean> biotypeToIncludeUTR, boolean includeCDS, boolean includeUTR, boolean addChr, boolean addEnsG, boolean addEnsT, File output, AnalysisFull analysis) throws Exception {
 		DateFormat df2 = new SimpleDateFormat("yyyy-MM-dd_HH_mm_ss");
 		File insertFile = (analysis != null) ? DbBuilder.createTempInsertionFile(analysis+"_coverage_region_"+df2.format(System.currentTimeMillis())+".sql") : null;
 		try (FileWriter fw = (output != null) ? new FileWriter(output) : null; FileWriter sql = (analysis != null) ? new FileWriter(insertFile) : null){
@@ -314,7 +314,7 @@ public class ExomeBed {
 						for (List<Region> d : c.values()) {
 							for (Region region : d) {
 								if (output != null) fw.write(region.getBedString(addChr, addEnsG, addEnsT));
-								if (analysis != null) sql.write(region.getSQLString(Highlander.getDB().getDataSource(Schema.HIGHLANDER).getDBMS()));
+								if (analysis != null) sql.write(region.getSQLString(Highlander.getDB().getDataSource().getDBMS()));
 							}
 						}
 					}
@@ -323,7 +323,7 @@ public class ExomeBed {
 		}
 		if (analysis != null) {
 			System.out.println("Importing regions in the database");
-			Highlander.getDB().insertFile(Schema.HIGHLANDER, analysis.getTableCoverageRegions(), Region.getInsertionColumnsString(), insertFile, true, Highlander.getParameters());
+			Highlander.getDB().insertFile(Schema.HIGHLANDER, Table.get(Suffix._coverage_regions, analysis), Region.getInsertionColumnsString(), insertFile, true, Highlander.getParameters());
 			insertFile.delete();
 		}
 	}

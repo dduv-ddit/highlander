@@ -30,60 +30,61 @@
 package be.uclouvain.ngs.highlander.database;
 
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 
 import be.uclouvain.ngs.highlander.Tools;
 
-import java.util.Set;
-
 public class VariantResults {
 
+	public record VariantIds(
+			long variant_gene_project_id, 
+			long variant_gene_id, 
+			long variant_project_id, 
+			long variant_id, 
+			int gene_id, 
+			int project_id
+			) {}
+	
 	public final Field[] headers;
 	public final Object[][] data;
-	public final int[] id;
-	public final String[] variant;
+	public final VariantIds[] variantIds;
 
-	public VariantResults(List<Field> headers, Map<Integer, Object[]> results, Map<Integer, String> variants) throws Exception {
+	public VariantResults(List<Field> headers, Map<VariantIds, Object[]> results) throws Exception {
 		this.headers = headers.toArray(new Field[0]);
 		int nrow = results.size();
 		data = new Object[nrow][headers.size()];
-		id = new int[nrow];
-		variant = new String[nrow];
+		variantIds = new VariantIds[nrow];
 		int i=0;
-		for (Entry<Integer, Object[]> e : results.entrySet()){
+		for (Entry<VariantIds, Object[]> e : results.entrySet()){
+			variantIds[i] = e.getKey();
 			data[i] = e.getValue();
-			id[i] = e.getKey();
-			variant[i] = variants.get(e.getKey());
 			i++;
 		}	
 	}
 
-	public String getNumberUniqueVariants(){
-		Set<String> set = new HashSet<String>(Arrays.asList(variant));
-		return Tools.doubleToString(set.size(), 0, false);
+	public String getNumberUniqueVariants() {
+    long uniqueCount = Arrays.stream(variantIds).mapToLong(VariantIds::variant_id).distinct().count();
+    return Tools.doubleToString(uniqueCount, 0, false);
 	}
 
 	public VariantResults(List<VariantResults> variantResults){
 		headers = variantResults.get(0).headers;
 		int nrow = 0;
 		for (VariantResults r : variantResults){
-			nrow += r.id.length;
+			nrow += r.variantIds.length;
 		}
 		data = new Object[nrow][variantResults.get(0).data[0].length];
-		id = new int[nrow];
-		variant = new String[nrow];
+		variantIds = new VariantIds[nrow];
 
 		int offset = 0;
 		for (VariantResults r : variantResults){
-			System.arraycopy(r.id, 0, id, offset, r.id.length);
-			System.arraycopy(r.variant, 0, variant, offset, r.variant.length);
+			System.arraycopy(r.variantIds, 0, variantIds, offset, r.variantIds.length);
 			for (int i=0 ; i < r.data.length ; i++){
 				System.arraycopy(r.data[i], 0, data[i+offset], 0, r.data[i].length);
 			}
-			offset += r.id.length;
+			offset += r.variantIds.length;
 		}
 	}
 

@@ -48,6 +48,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JFrame;
@@ -94,8 +96,11 @@ import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull.VariantCaller;
+import be.uclouvain.ngs.highlander.datatype.Consequence;
 import be.uclouvain.ngs.highlander.datatype.Gene;
 import be.uclouvain.ngs.highlander.datatype.MutatedSequence;
 import be.uclouvain.ngs.highlander.datatype.MutatedSequence.Type;
@@ -179,13 +184,12 @@ public class ToolsPanel extends JPanel {
 								String chr = null;
 								int pos = -1;
 								try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-										"SELECT chr, pos "
-										+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-										+ "WHERE variant_sample_id = " +mainFrame.getVariantTable().getSelectedVariantsId().get(0)
+										Table.selectFrom(Stream.of(Field.chr, Field.pos), Stream.of(Field.variant_id), Highlander.getCurrentAnalysis())
+										+ "WHERE "+Field.variant_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = " +mainFrame.getVariantTable().getSelectedVariantsIds().get(0).variant_id()
 										)) {
 									if (res.next()){
-										chr = res.getString("chr");
-										pos = res.getInt("pos");
+										chr = res.getString(Field.chr.getName());
+										pos = res.getInt(Field.pos.getName());
 									}
 								}
 								if (chr != null && pos >= 0){
@@ -642,34 +646,32 @@ public class ToolsPanel extends JPanel {
 				pinnedSamples = askP.getSelection();
 			}
 		}
-		if (mainFrame.getVariantTable().getSelectedVariantsId().isEmpty()) {
+		if (mainFrame.getVariantTable().getSelectedVariantsIds().isEmpty()) {
 			AlignmentViewer av = new AlignmentViewer(null, -1, pinnedSamples);
 			Tools.centerWindow(av, true);
 			av.setVisible(true);
 		}else {
-			Map<Integer, String> samples = new HashMap<Integer, String>();
+			Map<Long, String> samples = new HashMap<Long, String>();
 			try {
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT variant_sample_id, sample "
-						+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-						+ Highlander.getCurrentAnalysis().getJoinProjects()
-						+ "WHERE variant_sample_id IN ("+HighlanderDatabase.makeSqlList(mainFrame.getVariantTable().getSelectedVariantsId(), Integer.class)+")"
+						Table.selectFrom(Stream.of(Field.variant_project_id, Field.sample), Highlander.getCurrentAnalysis())
+						+ "WHERE "+Field.variant_project_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" IN ("+HighlanderDatabase.makeSqlList(mainFrame.getVariantTable().getSelectedVariantsIds().stream().map(VariantIds::variant_project_id).collect(Collectors.toList()), Long.class)+")"
 						)) {
 					while (res.next()) {
-						samples.put(res.getInt("variant_sample_id"), res.getString("sample"));
+						samples.put(res.getLong(Field.variant_project_id.getName()), res.getString(Field.sample.getName()));
 					}
 				}
 			} catch (Exception ex) {
 				Tools.exception(ex);
 			}
 			Map<Variant, Set<String>> viewers = new TreeMap<Variant, Set<String>>();
-			for (int id : mainFrame.getVariantTable().getSelectedVariantsId()) {
+			for (VariantIds vids : mainFrame.getVariantTable().getSelectedVariantsIds()) {
 				try {
-					Variant variant = new Variant(id);
+					Variant variant = new Variant(vids.variant_id(), Field.variant_id, Highlander.getCurrentAnalysis());
 					if (!viewers.containsKey(variant)) {
 						viewers.put(variant, new TreeSet<String>(pinnedSamples));
 					}
-					if (samples.containsKey(id)) viewers.get(variant).add(samples.get(id));
+					if (samples.containsKey(vids.variant_project_id())) viewers.get(variant).add(samples.get(vids.variant_project_id()));
 				} catch (Exception ex) {
 					Tools.exception(ex);
 				}
@@ -705,12 +707,12 @@ public class ToolsPanel extends JPanel {
 	}
 
 	public void exportSequence() {
-		if (mainFrame.getVariantTable().getSelectedVariantsId().isEmpty()) {
+		if (mainFrame.getVariantTable().getSelectedVariantsIds().isEmpty()) {
 			JOptionPane.showMessageDialog(new JFrame(), "Please select at least 1 variant", "Export mutated sequences",
 					JOptionPane.INFORMATION_MESSAGE, Img.ExportSequence.getScaledIcon(64));
 		}else {
 			Highlander.waitingPanel.start();
-			int selection = mainFrame.getVariantTable().getSelectedVariantsId().size();
+			int selection = mainFrame.getVariantTable().getSelectedVariantsIds().size();
 			Highlander.waitingPanel.setProgressString("Exporting "+Tools.doubleToString(selection, 0, false)+" sequences", false);
 			Highlander.waitingPanel.setProgressMaximum(selection);
 			Object range = JOptionPane.showInputDialog(mainFrame, "How many amino acids around the reference do you want?", "Sequence range", 
@@ -734,7 +736,9 @@ public class ToolsPanel extends JPanel {
 								int r = 0;
 								Row row = sheet.createRow(r++);
 								String[] headers = new String[] {
-										"variantSampleId",
+										"variantId",
+										"GeneId",
+										"SampleId",
 										"sample",
 										"chr",
 										"pos",
@@ -757,42 +761,44 @@ public class ToolsPanel extends JPanel {
 									cell.setCellValue(headers[c]);
 								}
 								sheet.setAutoFilter(new CellRangeAddress(0, 0, 0, headers.length));							
-								for (int id : mainFrame.getVariantTable().getSelectedVariantsId()) {
+								for (VariantIds ids : mainFrame.getVariantTable().getSelectedVariantsIds()) {
 									Highlander.waitingPanel.setProgressValue(r);
 									String sample = "?";
-									String ensg = "?";
+									String enst = "?";
 									String hgvs = "?";
-									String eff = "?";
+									String csq = "?";
 									String strand = "?";
 									try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-											"SELECT " + Field.sample + ", " + Field.transcript_ensembl + ", " + Field.hgvs_protein + ", " + Field.snpeff_effect + " "
-													+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-													+ Highlander.getCurrentAnalysis().getJoinStaticAnnotations()
-													+ Highlander.getCurrentAnalysis().getJoinGeneAnnotations()
-													+ Highlander.getCurrentAnalysis().getJoinProjects()
-													+ "WHERE "+Field.variant_sample_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = " + id
+											Table.selectFrom(Stream.of(Field.sample, Field.feature_id, Field.feature_type, Field.hgvs_protein, Field.consequence), Stream.of(Field.variant_id, Field.gene_id, Field.project_id), Highlander.getCurrentAnalysis())
+											+ "WHERE "+Field.variant_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = " + ids.variant_id()
+											+ " AND "+Field.gene_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = " + ids.gene_id()
+											+ " AND "+Field.project_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" = " + ids.project_id()
 											)) {
 										if (res.next()){
-											sample = res.getString(1);
-											ensg = res.getString(2);
-											hgvs = (res.getObject(3) != null) ? res.getString(3) : "";
-											eff = (res.getObject(4) != null) ? res.getString(4) : "";
+											sample = res.getString(Field.sample.getName());
+											enst = (res.getString(Field.feature_type.getName()).equalsIgnoreCase("Transcript")) ? res.getString(Field.feature_id.getName()) : null;
+											hgvs = (res.getObject(Field.hgvs_protein.getName()) != null) ? res.getString(Field.hgvs_protein.getName()) : "";
+											csq = (res.getObject(Field.consequence.getName()) != null) ? res.getString(Field.consequence.getName()) : "";
 										}else{
-											throw new Exception("Id " + id + " not found in the database");
+											throw new Exception("Ids combination (variant/gene/project) " + ids.variant_id() + "/" + ids.gene_id() + "/"  + ids.project_id() + " not found in the database");
 										}
 									}
-									Variant variant = new Variant(id);
+									Variant variant = new Variant(ids.variant_id(), Field.variant_id, Highlander.getCurrentAnalysis());
 									Reference genome = Highlander.getCurrentAnalysis().getReference();
-									if (ensg != null) {
-										Gene gene = new Gene(ensg, genome, variant.getChromosome(), true);
+									if (enst != null) {
+										Gene gene = new Gene(enst, genome, variant.getChromosome(), true);
 										strand = (gene.isStrandPositive()) ? "+" : "-";
-										boolean hasNewStop = (eff.equalsIgnoreCase("FRAME_SHIFT") || eff.equalsIgnoreCase("STOP_LOST"));
+										boolean hasNewStop = (csq.contains(Consequence.FRAMESHIFT_VARIANT.getSequenceOntology()) || csq.contains(Consequence.STOP_LOST.getSequenceOntology()));
 										MutatedSequence seq = new MutatedSequence(variant, gene, genome, rangeAA, hasNewStop);
-										System.out.println(id + "\t" + sample + "\t" + seq.getVariant().getChromosome() + "\t" + seq.getVariant().getPosition() + "\t" + seq.getVariant().getReference() + "\t" + seq.getVariant().getAlternative() + "\t" + seq.getGene().getGeneSymbol() + "\t" + strand + "\t" + hgvs + "\t" + eff + "\t" + seq.getSequence(Type.NUCLEOTIDES, false, false) + "\t" + seq.getSequence(Type.NUCLEOTIDES, true, false) + "\t" + seq.getSequence(Type.NUCLEOTIDES, false, true) + "\t" + seq.getSequence(Type.NUCLEOTIDES, true, true) + "\t" + seq.getSequence(Type.AMINO_ACIDS, false, false) + "\t" + seq.getSequence(Type.AMINO_ACIDS, true, false));
+										System.out.println(ids.variant_id() + "\t" + ids.gene_id() + "\t" + ids.project_id() + "\t" + sample + "\t" + seq.getVariant().getChromosome() + "\t" + seq.getVariant().getPosition() + "\t" + seq.getVariant().getReference() + "\t" + seq.getVariant().getAlternative() + "\t" + seq.getGene().getGeneSymbol() + "\t" + strand + "\t" + hgvs + "\t" + csq + "\t" + seq.getSequence(Type.NUCLEOTIDES, false, false) + "\t" + seq.getSequence(Type.NUCLEOTIDES, true, false) + "\t" + seq.getSequence(Type.NUCLEOTIDES, false, true) + "\t" + seq.getSequence(Type.NUCLEOTIDES, true, true) + "\t" + seq.getSequence(Type.AMINO_ACIDS, false, false) + "\t" + seq.getSequence(Type.AMINO_ACIDS, true, false));
 										row = sheet.createRow(r++);								
 										int c=0;
 										Cell cell = row.createCell(c++);
-										cell.setCellValue(id);
+										cell.setCellValue(ids.variant_id());
+										cell = row.createCell(c++);
+										cell.setCellValue(ids.gene_id());
+										cell = row.createCell(c++);
+										cell.setCellValue(ids.project_id());
 										cell = row.createCell(c++);
 										cell.setCellValue(sample);
 										cell = row.createCell(c++);
@@ -812,7 +818,7 @@ public class ToolsPanel extends JPanel {
 										cell = row.createCell(c++);
 										cell.setCellValue(hgvs);
 										cell = row.createCell(c++);
-										cell.setCellValue(eff);
+										cell.setCellValue(csq);
 										cell = row.createCell(c++);
 										cell.setCellValue(seq.getSequence(Type.NUCLEOTIDES, false, false));
 										cell = row.createCell(c++);
@@ -827,11 +833,15 @@ public class ToolsPanel extends JPanel {
 										cell.setCellValue(seq.getSequence(Type.AMINO_ACIDS, true, false));
 									}else {
 										MutatedSequence seq = new MutatedSequence(variant, genome, rangeAA);
-										System.out.println(id + "\t" + sample + "\t" + variant.getChromosome() + "\t" + variant.getPosition() + "\t" + variant.getReference() + "\t" + variant.getAlternative() + "\t" + "NO GENE");
+										System.out.println(ids.variant_id() + "\t" + ids.gene_id() + "\t" + ids.project_id() + "\t" + sample + "\t" + variant.getChromosome() + "\t" + variant.getPosition() + "\t" + variant.getReference() + "\t" + variant.getAlternative() + "\t" + "NO GENE");
 										row = sheet.createRow(r++);								
 										int c=0;
 										Cell cell = row.createCell(c++);
-										cell.setCellValue(id);
+										cell.setCellValue(ids.variant_id());
+										cell = row.createCell(c++);
+										cell.setCellValue(ids.gene_id());
+										cell = row.createCell(c++);
+										cell.setCellValue(ids.project_id());
 										cell = row.createCell(c++);
 										cell.setCellValue(sample);
 										cell = row.createCell(c++);
@@ -851,7 +861,7 @@ public class ToolsPanel extends JPanel {
 										cell = row.createCell(c++);
 										cell.setCellValue(hgvs);
 										cell = row.createCell(c++);
-										cell.setCellValue(eff);
+										cell.setCellValue(csq);
 										cell = row.createCell(c++);
 										cell.setCellValue(seq.getSequence(Type.NUCLEOTIDES, false, false));
 										cell = row.createCell(c++);
@@ -1164,10 +1174,8 @@ public class ToolsPanel extends JPanel {
 					Set<String> samples = mainFrame.getVariantTable().getDistinctValues(Field.sample);
 					if (samples.isEmpty()) {
 						try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-								"SELECT "+Field.sample.getQuerySelectName(Highlander.getCurrentAnalysis(), false)+" "
-										+ "FROM "+Highlander.getCurrentAnalysis().getFromSampleAnnotations()
-										+ Highlander.getCurrentAnalysis().getJoinProjects()
-										+" WHERE "+Field.variant_sample_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" in ("+HighlanderDatabase.makeSqlList(mainFrame.getVariantTable().getAllVariantsIds(), Integer.class)+")"
+								Table.selectFrom(Stream.of(Field.sample), Stream.of(Field.project_id), Highlander.getCurrentAnalysis())
+								+" WHERE "+Field.project_id.getQueryWhereName(Highlander.getCurrentAnalysis(), false)+" in ("+HighlanderDatabase.makeSqlList(mainFrame.getVariantTable().getAllVariantsIds().stream().map(VariantIds::project_id).collect(Collectors.toList()), Integer.class)+")"
 								)) {
 							while (res.next()) {
 								samples.add(res.getString(Field.sample.getName()));
@@ -1300,7 +1308,7 @@ public class ToolsPanel extends JPanel {
 							if (ask.getSelection() != null){
 								for (String sample : ask.getSelection()){
 									try {
-										try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT run_label FROM projects WHERE sample = '"+sample+"'")) {
+										try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, Table.selectFrom(Stream.of(Field.run_label), Stream.of(Field.sample), null) + "WHERE "+Field.sample+" = '"+sample+"'")) {
 											while (res.next()){
 												String project = res.getString("run_label");
 												final String url = Highlander.getParameters().getUrlForReports()+"/"+project+"/fastqc/"+sample+"/fastqc_report.html";

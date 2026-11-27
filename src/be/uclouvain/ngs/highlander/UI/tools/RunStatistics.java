@@ -50,10 +50,10 @@ import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-
 import java.sql.ResultSetMetaData;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -98,19 +98,20 @@ import org.apache.poi.xssf.usermodel.XSSFColor;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.dialog.CreateRunSelection;
 import be.uclouvain.ngs.highlander.UI.misc.SearchField;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
 import be.uclouvain.ngs.highlander.UI.table.HeatMap;
 import be.uclouvain.ngs.highlander.UI.table.HeatMap.ColorRange;
 import be.uclouvain.ngs.highlander.UI.table.HeatMap.ConversionMethod;
-import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.RunNGS;
-
-import java.util.Arrays;
 
 public class RunStatistics extends JFrame {
 
@@ -521,7 +522,13 @@ public class RunStatistics extends JFrame {
 
 	private String[] getPossibleValues(String field) {
 		Set<String> values = new TreeSet<String>();
-		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT DISTINCT(`"+field+"`) FROM projects JOIN pathologies USING (pathology_id) LEFT JOIN populations USING (population_id)")) {
+		try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+				"SELECT DISTINCT(`"+field+"`) " 
+						+ Table.from(Suffix.projects)
+						+ Table.join(Suffix.projects_info)
+						+ Table.join(Suffix.pathologies)
+						+ Table.join(Suffix.populations)
+						)) {
 			while (res.next()){
 				if (res.getString(1) != null){
 					values.add(res.getString(1));
@@ -565,69 +572,70 @@ public class RunStatistics extends JFrame {
 			Object[][] data = null;
 			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
 					"SELECT "
-					+ "p.`project_id`, "
-					+ "p.`sequencing_target`, "
-					+ "p.`platform`, "
-					+ "p.`outsourcing`, "
-					+ "p.`family`, "
-					+ "p.`individual`, "
-					+ "p.`sample`, "
+					+ "p.`"+Field.project_id+"`, "
+					+ "pi.`sequencing_target`, "
+					+ "pi.`"+Field.platform+"`, "
+					+ "pi.`"+Field.outsourcing+"`, "
+					+ "pi.`"+Field.family+"`, "
+					+ "pi.`"+Field.individual+"`, "
+					+ "p.`"+Field.sample+"`, "
 					+ "MIN(a.gene_coverage_ratio_chr_xy) as ratio_xy, "
 					+ "(CASE WHEN MIN(a.gene_coverage_ratio_chr_xy) IS NULL THEN '?' WHEN MIN(a.gene_coverage_ratio_chr_xy) = 0 THEN 'F' WHEN MIN(a.gene_coverage_ratio_chr_xy) < 65 THEN 'M' ELSE 'F' END) as gender_xy, "
-					+ "p.`index_case`, "
+					+ "pi.`index_case`, "
 					+ "pathology, "
 					+ "pathology_description, "
 					+ "population, "
 					+ "population_description, "
-					+ "p.`sample_type`, "
-					+ "p2.`sample` as normal, "
+					+ "pi.`"+Field.sample_type+"`, "
+					+ "p2.`"+Field.sample+"` as normal, "
 					+ "GROUP_CONCAT(DISTINCT a.analysis) as analyses, "
 					+ "GROUP_CONCAT(DISTINCT u.username) as users, "
-					+ "p.`barcode`, "
-					+ "p.`kit`, "
-					+ "p.`read_length`, "
-					+ "p.`pair_end`, "
-					+ "p.`trim`, "
-					+ "p.`remove_duplicates`, "
-					+ "p.`run_id`, "
-					+ "p.`run_date`, "
-					+ "p.`run_name`, "
-					+ "p.`run_label`, "
-					+ "p.`per_base_sequence_quality`, "
-					+ "p.`per_tile_sequence_quality`, "
-					+ "p.`per_sequence_quality_scores`, "
-					+ "p.`per_sequence_GC_content`, "
-					+ "p.`per_base_N_content`, "
-					+ "p.`sequence_length_distribution`, "
-					+ "p.`sequence_duplication_levels`, "
-					+ "p.`sequence_duplication_prop`, "
-					+ "p.`over-represented_sequences`, "
-					+ "p.`adapter_content`, "
-					+ "p.`percent_of_target_covered_meq_1X`, "
-					+ "p.`percent_of_target_covered_meq_5X`, "
-					+ "p.`percent_of_target_covered_meq_10X`, "
-					+ "p.`percent_of_target_covered_meq_20X`, "
-					+ "p.`average_depth_of_target_coverage`, "
-					+ "p.`coverage_wo_dup`, "
-					+ "p.`percent_of_target_covered_meq_1X_wo_dup`, "
-					+ "p.`percent_of_target_covered_meq_5X_wo_dup`, "
-					+ "p.`percent_of_target_covered_meq_10X_wo_dup`, "
-					+ "p.`percent_of_target_covered_meq_20X_wo_dup`, "
-					+ "p.`percent_of_target_covered_meq_30X_wo_dup`, "
-					+ "p.`coverage_exome_wo_dup`, "
-					+ "p.`percent_of_exome_covered_meq_1X_wo_dup`, "
-					+ "p.`percent_of_exome_covered_meq_5X_wo_dup`, "
-					+ "p.`percent_of_exome_covered_meq_10X_wo_dup`, "
-					+ "p.`percent_of_exome_covered_meq_20X_wo_dup`, "
-					+ "p.`percent_of_exome_covered_meq_30X_wo_dup`, "
-					+ "p.`percent_duplicates_picard`, "
-					+ "p.`comments` "
-					+ "FROM projects as p "
-					+ "JOIN pathologies USING (pathology_id) "
-					+ "LEFT JOIN populations USING (population_id) "
-					+ "LEFT JOIN projects_users as u USING (project_id) "
-					+ "LEFT JOIN projects_analyses as a USING (project_id) "
-					+ "LEFT JOIN projects as p2 ON p.normal_id = p2.project_id "
+					+ "pi.`barcode`, "
+					+ "pi.`kit`, "
+					+ "pi.`read_length`, "
+					+ "pi.`pair_end`, "
+					+ "pi.`trim`, "
+					+ "pi.`remove_duplicates`, "
+					+ "pi.`run_id`, "
+					+ "pi.`run_date`, "
+					+ "pi.`run_name`, "
+					+ "pi.`"+Field.run_label+"`, "
+					+ "pi.`per_base_sequence_quality`, "
+					+ "pi.`per_tile_sequence_quality`, "
+					+ "pi.`per_sequence_quality_scores`, "
+					+ "pi.`per_sequence_GC_content`, "
+					+ "pi.`per_base_N_content`, "
+					+ "pi.`sequence_length_distribution`, "
+					+ "pi.`sequence_duplication_levels`, "
+					+ "pi.`sequence_duplication_prop`, "
+					+ "pi.`over-represented_sequences`, "
+					+ "pi.`adapter_content`, "
+					+ "pi.`percent_of_target_covered_meq_1X`, "
+					+ "pi.`percent_of_target_covered_meq_5X`, "
+					+ "pi.`percent_of_target_covered_meq_10X`, "
+					+ "pi.`percent_of_target_covered_meq_20X`, "
+					+ "pi.`average_depth_of_target_coverage`, "
+					+ "pi.`coverage_wo_dup`, "
+					+ "pi.`percent_of_target_covered_meq_1X_wo_dup`, "
+					+ "pi.`percent_of_target_covered_meq_5X_wo_dup`, "
+					+ "pi.`percent_of_target_covered_meq_10X_wo_dup`, "
+					+ "pi.`percent_of_target_covered_meq_20X_wo_dup`, "
+					+ "pi.`percent_of_target_covered_meq_30X_wo_dup`, "
+					+ "pi.`coverage_exome_wo_dup`, "
+					+ "pi.`percent_of_exome_covered_meq_1X_wo_dup`, "
+					+ "pi.`percent_of_exome_covered_meq_5X_wo_dup`, "
+					+ "pi.`percent_of_exome_covered_meq_10X_wo_dup`, "
+					+ "pi.`percent_of_exome_covered_meq_20X_wo_dup`, "
+					+ "pi.`percent_of_exome_covered_meq_30X_wo_dup`, "
+					+ "pi.`percent_duplicates_picard`, "
+					+ "pi.`comments` "
+					+ Table.from(Suffix.projects) + " as p"
+					+ Table.join(Suffix.projects_info, "pi")
+					+ Table.join(Suffix.pathologies)
+					+ Table.join(Suffix.populations)
+					+ Table.join(Suffix.projects_users, "u")
+					+ Table.join(Suffix.projects_analyses, "a")
+					+ "LEFT JOIN " + Table.quoted(Suffix.projects) + " as p2 ON pi.normal_id = p2.project_id "
 					+ "WHERE " + selection.toString() + " AND run_path IS NOT NULL GROUP BY p.project_id")){
 				ResultSetMetaData meta = res.getMetaData();
 				colCount = meta.getColumnCount();

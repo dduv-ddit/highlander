@@ -31,7 +31,6 @@ package be.uclouvain.ngs.highlander.datatype;
 
 import java.awt.Color;
 //import java.sql.Blob;
-
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -42,56 +41,106 @@ import java.util.TreeMap;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.database.DBUtils;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.Zygosity;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
+import be.uclouvain.ngs.highlander.datatype.Variant.Zygosity;
 
 
 public class Gene {
 	public static final int SPLICE_SITE_EXTENDS = 10;
 
 	public static final String[] biotypePriorities = new String[] {
+			// --- Protein coding ---
 			"protein_coding",
-			"miRNA" ,										//A small RNA (~22bp) that silences the expression of target mRNA.
-			"lincRNA" ,									//Transcripts that are long intergenic non-coding RNA locus with a length >200bp. Requires lack of coding potential and may not be conserved between species.
-			"misc_RNA" ,									//Miscellaneous RNA. A non-coding RNA that cannot be classified.
-			"piRNA",												//piRNA: An RNA that interacts with piwi proteins involved in genetic silencing.
-			"rRNA" ,											//The RNA component of a ribosome.
-			"siRNA" ,												//siRNA: A small RNA (20-25bp) that silences the expression of target mRNA through the RNAi pathway.
-			"snRNA" ,										//Small RNA molecules that are found in the cell nucleus and are involved in the processing of pre messenger RNAs
-			"snoRNA" ,										//Small RNA molecules that are found in the cell nucleolus and are involved in the post-transcriptional modification of other RNAs.
-			"tRNA" ,												//tRNA: A transfer RNA, which acts as an adaptor molecule for translation of mRNA.
-			"vaultRNA" ,												//vaultRNA: Short non coding RNA genes that form part of the vault ribonucleoprotein complex.
-			"processed_transcript" ,
-			"3prime_overlapping_ncrna" , //Transcripts where ditag and/or published experimental data strongly supports the existence of long (>200bp) non-coding transcripts that overlap the 3'UTR of a protein-coding locus on the same strand.
-			"antisense" , 								//Transcripts that overlap the genomic span (i.e. exon or introns) of a protein-coding locus on the opposite strand.			
-			"retained_intron" , 					//An alternatively spliced transcript believed to contain intronic sequence relative to other, coding, transcripts of the same gene.
-			"sense_intronic" ,						//A long non-coding transcript in introns of a coding gene that does not overlap any exons.
-			"sense_overlapping" ,				//A long non-coding transcript that contains a coding gene in its intron on the same strand.
-			"pseudogene" ,								
-			"IG_C_pseudogene" ,					//Inactivated immunoglobulin gene.
-			"IG_J_pseudogene" ,					//Inactivated immunoglobulin gene.
-			"IG_V_pseudogene" ,					//Inactivated immunoglobulin gene.
-			"TR_J_pseudogene" ,					//Inactivated T cell receptor gene.
-			"TR_V_pseudogene" ,					//Inactivated T cell receptor gene.
-			"polymorphic_pseudogene",		//Pseudogene owing to a SNP/indel but in other individuals/haplotypes/strains the gene is translated.
-			"processed_pseudogene" ,			//Pseudogene that lack introns and is thought to arise from reverse transcription of mRNA followed by reinsertion of DNA into the genome.
-			"transcribed_processed_pseudogene" ,		//Pseudogene where protein homology or genomic structure indicates a pseudogene, but the presence of locus-specific transcripts indicates expression. These can be classified into 'Processed', 'Unprocessed' and 'Unitary'.
-			"translated_processed_pseudogene" ,		//Pseudogenes that have mass spec data suggesting that they are also translated. These can be classified into 'Processed', 'Unprocessed'
-			"unitary_pseudogene" ,				//A species specific unprocessed pseudogene without a parent gene, as it has an active orthologue in another species.
-			"unprocessed_pseudogene" ,		//Pseudogene that can contain introns since produced by gene duplication.
-			"transcribed_unprocessed_pseudogene" ,	//?
-			"nonsense_mediated_decay",		//?
-			"IG_C_gene", 								//Constant chain immunoglobulin gene that undergoes somatic recombination before transcription
-			"IG_D_gene", 								//Diversity chain immunoglobulin gene that undergoes somatic recombination before transcription
-			"IG_J_gene", 								//Joining chain immunoglobulin gene that undergoes somatic recombination before transcription
-			"IG_V_gene", 								//Variable chain immunoglobulin gene that undergoes somatic recombination before transcription
-			"TR_C_gene",									//Constant chain T cell receptor gene that undergoes somatic recombination before transcription
-			"TR_D_gene",									//Diversity chain T cell receptor gene that undergoes somatic recombination before transcription
-			"TR_J_gene",									//Joining chain T cell receptor gene that undergoes somatic recombination before transcription
-			"TR_V_gene",									//Variable chain T cell receptor gene that undergoes somatic recombination before transcription
+			"protein_coding_LoF",               // Not translated in reference but translated in other individuals/haplotypes — replaces polymorphic_pseudogene transcript biotype
+			"ambiguous_orf",                    // Believed protein coding but with more than one possible open reading frame
+			"protein_coding_CDS_not_defined",   // Belongs to protein_coding gene but no ORF defined — replaces processed_transcript in protein_coding genes
+			"nonsense_mediated_decay",          // Coding sequence finishes >50bp from downstream splice site, subject to NMD
+			"non_stop_decay",                   // Has polyA features without prior stop codon, subject to degradation
+			"disrupted_domain",                 // Viable coding region omitted due to splice variation affecting a protein domain
+			// --- Functional small ncRNAs (regulatory, well-characterized) ---
+			"miRNA",                            // A small RNA (~22bp) that silences the expression of target mRNA
+			"siRNA",                            // A small RNA (20-25bp) that silences the expression of target mRNA through the RNAi pathway
+			"piRNA",                            // An RNA that interacts with piwi proteins involved in genetic silencing
+			"snoRNA",                           // Small RNA found in cell nucleolus, involved in post-transcriptional modification of other RNAs
+			"snRNA",                            // Small RNA found in cell nucleus, involved in processing of pre-mRNAs
+			"scaRNA",                           // Small Cajal body RNA, guides modifications of rRNA and snRNA
+			"tRNA",                             // Transfer RNA, adaptor molecule for translation of mRNA
+			"rRNA",                             // The RNA component of a ribosome
+			"Mt_tRNA",                          // Mitochondrial tRNA — essential for mitochondrial translation
+			"Mt_rRNA",                          // Mitochondrial rRNA — essential for mitochondrial translation
+			"ribozyme",                         // Catalytic RNA with enzymatic activity
+			"scRNA",                            // Small cytoplasmic RNA — structural/functional
+			"sRNA",                             // Small RNA with regulatory role
+			"vaultRNA",                         // Short non-coding RNA forming part of the vault ribonucleoprotein complex
+			"misc_RNA",                         // Miscellaneous RNA, non-coding RNA that cannot be classified
+			// --- Long non-coding RNAs ---
+			"lncRNA",                           // Generic lncRNA replacing: 3prime_overlapping_ncRNA, antisense, bidirectional_promoter_lncRNA, lincRNA, macro_lncRNA, non_coding, processed_transcript, sense_intronic, sense_overlapping
+			"lincRNA",                          // Long intergenic non-coding RNA >200bp, lacks coding potential
+			"macro_lncRNA",                     // Unspliced lncRNA several kb in size
+			"bidirectional_promoter_lncRNA",    // Non-coding locus from promoter region, transcription on opposite strand
+			"3prime_overlapping_ncrna",         // Long (>200bp) non-coding transcripts overlapping the 3'UTR of a protein-coding locus on the same strand
+			"antisense",                        // Transcripts overlapping a protein-coding locus on the opposite strand
+			"antisense/antisense_RNA",          // Alternate label for antisense
+			"sense_intronic",                   // Long non-coding transcript in introns of a coding gene, not overlapping any exons
+			"sense_overlapping",                // Long non-coding transcript containing a coding gene in its intron on the same strand
+			"retained_intron",                  // Alternatively spliced transcript believed to contain intronic sequence
+			"processed_transcript",             // Gene/transcript that doesn't contain an open reading frame
+			"non_coding",                       // Known from literature to not be protein coding
+			"known_ncrna",                      // Experimentally confirmed non-coding RNA
+			// --- IG and TR functional genes ---
+			"IG_C_gene",                        // Constant chain immunoglobulin gene undergoing somatic recombination
+			"IG_D_gene",                        // Diversity chain immunoglobulin gene undergoing somatic recombination
+			"IG_J_gene",                        // Joining chain immunoglobulin gene undergoing somatic recombination
+			"IG_V_gene",                        // Variable chain immunoglobulin gene undergoing somatic recombination
+			"TR_C_gene",                        // Constant chain T cell receptor gene undergoing somatic recombination
+			"TR_D_gene",                        // Diversity chain T cell receptor gene undergoing somatic recombination
+			"TR_J_gene",                        // Joining chain T cell receptor gene undergoing somatic recombination
+			"TR_V_gene",                        // Variable chain T cell receptor gene undergoing somatic recombination
+			// --- Regulatory features ---
+			"promoter",                         // Regulatory feature - Promoter region
+			"promoter_flanking_region",         // Regulatory feature - Promoter flanking region
+			"enhancer",                         // Regulatory feature - Enhancer
+			"CTCF_binding_site",                // Regulatory feature - CTCF binding site (insulator)
+			"TF_binding_site",                  // Regulatory feature - Transcription factor binding site
+			"open_chromatin_region",            // Regulatory feature - Open chromatin region (ATAC-seq/DNase-seq)
+			// --- Pseudogenes with translation or transcription evidence ---
+			"translated_processed_pseudogene",  // Mass spec evidence of translation — processed
+			"translated_unprocessed_pseudogene",// Mass spec evidence of translation — unprocessed
+			"transcribed_processed_pseudogene", // Transcription evidence — processed
+			"transcribed_unprocessed_pseudogene", // Transcription evidence — unprocessed
+			"transcribed_unitary_pseudogene",   // Transcription evidence — unitary
+			"polymorphic_pseudogene",           // Pseudogene due to SNP/indel but translated in other individuals/haplotypes
+			"unitary_pseudogene",               // Species-specific unprocessed pseudogene with active orthologue in another species
+			// --- Plain pseudogenes ---
+			"pseudogene",
+			"unprocessed_pseudogene",           // Pseudogene with introns, produced by gene duplication
+			"processed_pseudogene",             // Pseudogene lacking introns, from reverse transcription of mRNA
+			"retrotransposed",                  // Pseudogene by reverse transcription and re-insertion
+			"IG_C_pseudogene",                  // Inactivated immunoglobulin gene
+			"IG_J_pseudogene",                  // Inactivated immunoglobulin gene
+			"IG_V_pseudogene",                  // Inactivated immunoglobulin gene
+			"TR_J_pseudogene",                  // Inactivated T cell receptor gene
+			"TR_V_pseudogene",                  // Inactivated T cell receptor gene
+			// --- ncRNA pseudogenes ---
+			"miRNA_pseudogene",                 // Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+			"snoRNA_pseudogene",                // Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+			"snRNA_pseudogene",                 // Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+			"tRNA_pseudogene",                  // Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+			"Mt_tRNA_pseudogene",               // Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+			"rRNA_pseudogene",                  // Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+			"scRNA_pseudogene",                 // Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+			"misc_RNA_pseudogene",              // Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+			// --- Alternate label ---
+			"vaultRNA/vault_RNA",               // Alternate label for vaultRNA
+			// --- Low confidence / unvalidated ---
+			"TEC",                              // To be Experimentally Confirmed — uncertain biology
+			// --- Artifactual ---
+			"artifact",                         // Annotated on an artifactual region of the genome assembly
 	};
+
 	
 	private Reference referenceGenome;
 	private String geneSymbol;
@@ -101,7 +150,7 @@ public class Gene {
 	private boolean strandPositive;
 	private String ensemblTranscript;
 	private String refSeqTranscript;
-	private Map<Zygosity,List<Integer>> variantsIds = new EnumMap<Zygosity, List<Integer>>(Zygosity.class);
+	private Map<Zygosity,List<VariantIds>> variantsIds = new EnumMap<Zygosity, List<VariantIds>>(Zygosity.class);
 	//Transcription start/end, CDS + UTR, from smallest to highest pos (independent from strand orientation)
 	private int txStart; 
 	private int txEnd; 
@@ -132,12 +181,12 @@ public class Gene {
 		this.refSeqTranscript = refSeqTranscript;
 		this.biotype = biotype;
 		for (Zygosity zygosity : Zygosity.values()){
-			variantsIds.put(zygosity, new ArrayList<Integer>());
+			variantsIds.put(zygosity, new ArrayList<VariantIds>());
 		}
 	}
 
-	public void addVariantId(int id, Zygosity zygosity){
-		variantsIds.get(zygosity).add(id);
+	public void addVariantId(VariantIds ids, Zygosity zygosity){
+		variantsIds.get(zygosity).add(ids);
 	}
 
 	/**
@@ -333,7 +382,7 @@ public class Gene {
 		return biotype;
 	}
 
-	public Color getBiotypeColor() {
+	public Color getBiotypeColor() {		
 		switch(biotype) {
 		//IG gene: Immunoglobulin gene that undergoes somatic recombination, annotated in collaboration with IMGT http://www.imgt.org/.
 		case "IG_C_gene": 								//Constant chain immunoglobulin gene that undergoes somatic recombination before transcription
@@ -362,11 +411,26 @@ public class Gene {
 		case "snRNA" :										//Small RNA molecules that are found in the cell nucleus and are involved in the processing of pre messenger RNAs
 		case "snoRNA" :										//Small RNA molecules that are found in the cell nucleolus and are involved in the post-transcriptional modification of other RNAs.
 			//case "" :												//tRNA: A transfer RNA, which acts as an adaptor molecule for translation of mRNA.
-			//case "" :												//vaultRNA: Short non coding RNA genes that form part of the vault ribonucleoprotein complex.
+		case "vaultRNA" :												//vaultRNA: Short non coding RNA genes that form part of the vault ribonucleoprotein complex.
+		case "Mt_rRNA":									//Non-coding RNA predicted using sequences from Rfam and miRBase
+		case "Mt_tRNA":									//Non-coding RNA predicted using sequences from Rfam and miRBase
+		case "scRNA":										//Non-coding RNA predicted using sequences from Rfam and miRBase
+		case "ribozyme":									//Non-coding RNA predicted using sequences from Rfam and miRBase
+		case "sRNA":											//Non-coding RNA predicted using sequences from Rfam and miRBase
+		case "scaRNA":										//Non-coding RNA predicted using sequences from Rfam and miRBase
+		case "lncRNA":         					//Generic long non-coding RNA biotype that replaced the following biotypes: 3prime_overlapping_ncRNA, antisense, bidirectional_promoter_lncRNA, lincRNA, macro_lncRNA, non_coding, processed_transcript, sense_intronic and sense_overlapping.
+		case "Mt_tRNA_pseudogene":       //Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+		case "tRNA_pseudogene":         	//Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+		case "snoRNA_pseudogene":        //Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+		case "snRNA_pseudogene":         //Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+		case "scRNA_pseudogene":         //Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+		case "rRNA_pseudogene":         	//Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+		case "misc_RNA_pseudogene":      //Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
+		case "miRNA_pseudogene":         //Non-coding RNA predicted to be pseudogene by the Ensembl pipeline
 			return new Color(15,255,217);
 			//Protein coding: Gene/transcipt that contains an open reading frame (ORF).
 		case "protein_coding":
-		case "nonsense_mediated_decay":		//?
+		case "nonsense_mediated_decay":		//If the coding sequence (following the appropriate reference) of a transcript finishes >50bp from a downstream splice site then it is tagged as NMD. If the variant does not cover the full reference coding sequence then it is annotated as NMD if NMD is unavoidable i.e. no matter what the exon structure of the missing portion is the transcript will be subject to NMD.
 			return new Color(0,148,255);
 			//Pseudogene: A gene that has homology to known protein-coding genes but contain a frameshift and/or stop codon(s) which disrupts the ORF. Thought to have arisen through duplication followed by loss of function.
 		case "pseudogene" :								
@@ -382,6 +446,9 @@ public class Gene {
 		case "unitary_pseudogene" :				//A species specific unprocessed pseudogene without a parent gene, as it has an active orthologue in another species.
 		case "unprocessed_pseudogene" :		//Pseudogene that can contain introns since produced by gene duplication.
 		case "transcribed_unprocessed_pseudogene" :	//?
+		case "transcribed_unitary_pseudogene":         //Pseudogene where protein homology or genomic structure indicates a pseudogene, but the presence of locus-specific transcripts indicates expression.
+		case "translated_unprocessed_pseudogene":         //Pseudogene that has mass spec data suggesting that it is also translated.
+		case "retrotransposed":         	//Pseudogene owing to a reverse transcribed and re-inserted sequence.
 			return new Color(178,0,255);
 			//TR gene: T cell receptor gene that undergoes somatic recombination, annotated in collaboration with IMGT http://www.imgt.org/.
 		case "TR_C_gene":									//Constant chain T cell receptor gene that undergoes somatic recombination before transcription
@@ -389,8 +456,14 @@ public class Gene {
 		case "TR_J_gene":									//Joining chain T cell receptor gene that undergoes somatic recombination before transcription
 		case "TR_V_gene":									//Variable chain T cell receptor gene that undergoes somatic recombination before transcription
 			return new Color(255,0,220);
-			//Readthrough: A readthrough transcript has exons that overlap exons from transcripts belonging to two or more different loci (in addition to the locus to which the readthrough transcript itself belongs).
-			//TEC (To be Experimentally Confirmed): Regions with EST clusters that have polyA features that could indicate the presence of protein coding genes. These require experimental validation, either by 5' RACE or RT-PCR to extend the transcripts, or by confirming expression of the putatively-encoded peptide with specific antibodies.			
+			//Regulatory features:
+		case "promoter":									//Regulatory feature - Promoter region
+		case "promoter_flanking_region":	//Regulatory feature - Promoter flanking region
+		case "enhancer":									//Regulatory feature - Enhancer
+		case "CTCF_binding_site":				//Regulatory feature - CTCF binding site (insulator)
+		case "TF_binding_site":					//Regulatory feature - Transcription factor binding site
+		case "open_chromatin_region":		//Regulatory feature - Open chromatin region (ATAC-seq/DNase-seq)
+			return new Color(37, 234, 240);
 		default:
 			return new Color(255,216,0);
 		}	
@@ -412,13 +485,13 @@ public class Gene {
 		return 100;
 	}
 	
-	public List<Integer> getVariantsIds(Zygosity zygosity) {
+	public List<VariantIds> getVariantsIds(Zygosity zygosity) {
 		return variantsIds.get(zygosity);
 	}
 
-	public List<Integer> getAllVariantsIds() {
-		List<Integer> results = new ArrayList<Integer>();
-		for (List<Integer> list : variantsIds.values()){
+	public List<VariantIds> getAllVariantsIds() {
+		List<VariantIds> results = new ArrayList<VariantIds>();
+		for (List<VariantIds> list : variantsIds.values()){
 			results.addAll(list);
 		}
 		return results;

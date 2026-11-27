@@ -43,12 +43,13 @@ import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.time.OffsetDateTime;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
+import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -73,13 +74,15 @@ import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
 import be.uclouvain.ngs.highlander.UI.table.MultiLineTableCellRenderer;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Variant;
 
@@ -98,11 +101,11 @@ public class CommentsManager extends JFrame {
 
 	static private WaitingPanel waitingPanel;
 	
-	private Map<Integer, Integer> publicIds = new TreeMap<>();
-	private Map<Integer, Integer> privateIds = new TreeMap<>();
+	private Map<Integer, Long> publicIds = new TreeMap<>();
+	private Map<Integer, Long> privateIds = new TreeMap<>();
 
-	private Map<Integer, Variant> variants = new HashMap<>();
-	private Map<Integer, String> genes = new HashMap<>();
+	private Map<Long, Variant> variants = new HashMap<>();
+	private Map<Long, String> genes = new HashMap<>();
 	
 	private DateFormat df = new SimpleDateFormat("yyyy-MM-dd");
 	
@@ -261,37 +264,40 @@ public class CommentsManager extends JFrame {
 			AnalysisFull analysis = (AnalysisFull)boxAnalyses.getSelectedItem();
 			TargetField selection = (TargetField)boxCategories.getSelectedItem();
 			String[] headers = new String[] {selection.toString(), "Private comments", "Public comments", "Last modification (public)"};
-			String fields = "";
-			String table = "";
+			String selectFrom = "";
+			String commentField = "";
+			Field idField = null;
 			String order = "";
 			switch(selection) {
 			case Genes:
-				fields = "gene_symbol, gene_comments as comments, username";
-				table = analysis.getFromUserAnnotationsGenes();
+				commentField = "gene_comments";
+				idField = Field.gene_id;
 				order = "gene_symbol";
+				selectFrom = Table.selectFrom(Stream.of(idField, Field.gene_symbol, Field.getField(commentField), Field.username), analysis);
 				break;
 			case Samples:
-				fields = "sample, sample_comments as comments, username";
-				table = analysis.getFromUserAnnotationsSamples() + analysis.getJoinProjects();
+				commentField = "sample_comments";
+				idField = Field.project_id;
 				order = "sample";
+				selectFrom = Table.selectFrom(Stream.of(idField, Field.sample, Field.getField(commentField), Field.username), analysis);
 				break;
 			case Variants:
-				fields = "chr, pos, length, reference, alternative, gene_symbol, variant_comments as comments, username";
-				table = analysis.getFromUserAnnotationsVariants();
+				commentField = "variant_comments";
+				idField = Field.variant_gene_id;
 				order = "gene_symbol";
+				selectFrom = Table.selectFrom(Stream.of(idField, Field.chr, Field.pos, Field.length, Field.reference, Field.alternative, Field.gene_symbol, Field.getField(commentField), Field.username), analysis);
 				break;
 			}
 			Map<String, Object[]> elements = new TreeMap<>(new Tools.NaturalOrderComparator(true));
 			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-					"SELECT id, " + fields + " "
-					+ "FROM " + table
+					selectFrom
 					+ "WHERE `username` = '"+Highlander.getLoggedUser().getUsername()+"' OR `username` = 'PUBLIC' "
 					+ "ORDER BY " + order
 					)) {
 				while(res.next()){
 					boolean publicComment = res.getString("username").equalsIgnoreCase("PUBLIC");
-					int id = res.getInt("id");
-					String txt = (res.getString("comments") != null) ? res.getString("comments") : "";
+					long id = res.getLong(idField.getName());
+					String txt = (res.getString(commentField) != null) ? res.getString(commentField) : "";
 					String comment = txt;
 					String lastModif = "";
 					int i = txt.indexOf("\nLast modified by "); 
@@ -305,7 +311,7 @@ public class CommentsManager extends JFrame {
 					}
 					switch(selection) {
 					case Genes:
-						String gene_symbol = res.getString("gene_symbol");
+						String gene_symbol = res.getString(Field.gene_symbol.getName());
 						if (!elements.containsKey(gene_symbol)) {
 							elements.put(gene_symbol, new Object[6]);
 						}
@@ -315,7 +321,7 @@ public class CommentsManager extends JFrame {
 						elements.get(gene_symbol)[publicComment?4:5] = id;
 						break;
 					case Samples:
-						String sample = res.getString("sample");
+						String sample = res.getString(Field.sample.getName());
 						if (!elements.containsKey(sample)) {
 							elements.put(sample, new Object[6]);
 						}
@@ -325,12 +331,12 @@ public class CommentsManager extends JFrame {
 						elements.get(sample)[publicComment?4:5] = id;
 						break;
 					case Variants:
-						String chr = res.getString("chr");
-						int pos = res.getInt("pos");
-						int length = res.getInt("length");
-						String reference = res.getString("reference");
-						String alternative = res.getString("alternative");
-						String gene = res.getString("gene_symbol");
+						String chr = res.getString(Field.chr.getName());
+						int pos = res.getInt(Field.pos.getName());
+						int length = res.getInt(Field.length.getName());
+						String reference = res.getString(Field.reference.getName());
+						String alternative = res.getString(Field.alternative.getName());
+						String gene = res.getString(Field.gene_symbol.getName());
 						Variant variant = new Variant(chr, pos, length, reference, alternative);
 						String variantTxt = variant.getVariantType() + " at " + variant.getChromosome() + ":" + variant.getPosition() + " - " + variant.getReference() + " > " + variant.getAlternative() + " (length " + variant.getLength() + ")";
 						if (gene.length() > 0) variantTxt += " for gene " + gene;
@@ -354,8 +360,8 @@ public class CommentsManager extends JFrame {
 				data[row][1] = array[1];
 				data[row][2] = array[2];
 				data[row][3] = array[3];
-				if (array[4] != null) publicIds.put(row, (Integer)array[4]);
-				if (array[5] != null) privateIds.put(row, (Integer)array[5]);
+				if (array[4] != null) publicIds.put(row, (Long)array[4]);
+				if (array[5] != null) privateIds.put(row, (Long)array[5]);
 				row++;
 			}
 			commentsTableModel = new CommentsTableModel(data, headers);
@@ -433,32 +439,36 @@ public class CommentsManager extends JFrame {
 			}
 		}
 		if (!privateAlreadyInDB) {
-			int id = -1;
+			long id = -1;
 			switch(selection) {
 			case Genes:
-				id = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-						"INSERT INTO " + Highlander.getCurrentAnalysis().getFromUserAnnotationsGenes()
-						+ "(`gene_symbol`, `username`, `gene_comments`) " +
-						"VALUES ('"+element+"', '"+Highlander.getLoggedUser().getUsername()+"', '')");
-				break;
-			case Samples:
-				int project_id = -1;
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT project_id "
-								+ "FROM projects JOIN projects_analyses USING (project_id)"
-								+ "WHERE analysis = '"+analysis+"' AND sample = '"+element+"'"
-						)) {
-					if(res.next()){
-						project_id = res.getInt("project_id");
+						Table.selectFrom(Stream.of(Field.gene_id), Stream.of(Field.gene_symbol), analysis)
+						+ " WHERE `"+Field.gene_symbol+"` = '"+element+"'")){
+					if (res.next()) {
+						id = res.getLong(Field.gene_id.getName());
+						Highlander.getDB().insert(Schema.HIGHLANDER, 
+								"INSERT INTO " + Table.quoted(Suffix._user_annotations_genes, analysis)
+								+ "(`"+Field.gene_id+"`, `"+Field.username+"`, `gene_comments`) " +
+								"VALUES ("+id+", '"+Highlander.getLoggedUser().getUsername()+"', '')");
+					}else {
+						throw new Exception("gene_id not found for gene " + element + " in analysis " + analysis);
 					}
 				}
-				if (project_id != -1) {
-					id = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-							"INSERT INTO " + Highlander.getCurrentAnalysis().getFromUserAnnotationsSamples()
-							+ "(`project_id`, `username`, `sample_comments`) " +
-							"VALUES ("+project_id+", '"+Highlander.getLoggedUser().getUsername()+"', '')");
-				}else {
-					throw new Exception("project_id not found for sample " + element + " in analysis " + analysis);
+				break;
+			case Samples:
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+						Table.selectFrom(Stream.of(Field.project_id), Stream.of(Field.sample, Field.analysis), analysis)
+						+ " WHERE `"+Field.sample+"` = '"+element+"' AND `"+Field.analysis+"` = '"+analysis+"'")){
+					if(res.next()){
+						id = res.getLong(Field.project_id.getName());
+						Highlander.getDB().insert(Schema.HIGHLANDER, 
+								"INSERT INTO " + Table.quoted(Suffix.user_annotations_samples)
+								+ "(`"+Field.project_id+"`, `"+Field.username+"`, `sample_comments`) " +
+								"VALUES ("+id+", '"+Highlander.getLoggedUser().getUsername()+"', '')");
+					}else {
+						throw new Exception("project_id not found for sample " + element + " in analysis " + analysis);
+					}
 				}
 				break;
 			case Variants:
@@ -467,10 +477,15 @@ public class CommentsManager extends JFrame {
 					String gene = null;
 					variant = variants.get(publicIds.get(foundInRow));
 					gene = genes.get(publicIds.get(foundInRow));
-					id = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-							"INSERT INTO " + Highlander.getCurrentAnalysis().getFromUserAnnotationsVariants()
-							+ "(`chr`, `pos`, `length`, `reference`, `alternative`, `gene_symbol`, `username`, `variant_comments`) " +
-							"VALUES ('"+variant.getChromosome()+"', "+variant.getPosition()+", "+variant.getLength()+", '"+variant.getReference()+"','"+variant.getAlternative()+"', '"+gene+"', '"+Highlander.getLoggedUser().getUsername()+"', '')");
+					try {
+						id = variant.getVariantGeneId(gene,analysis);
+						Highlander.getDB().insert(Schema.HIGHLANDER, 
+								"INSERT INTO " + Table.quoted(Suffix._user_annotations_variants, analysis)
+								+ "(`"+Field.variant_id+"`, `"+Field.username+"`, `variant_comments`) " +
+								"VALUES ("+id+", '"+Highlander.getLoggedUser().getUsername()+"', '')");
+					}catch (Exception ex) {
+						throw new Exception("variant not found for variant " + element);
+					}
 				}else {
 					throw new Exception("variant not found for variant " + element);
 				}
@@ -481,44 +496,53 @@ public class CommentsManager extends JFrame {
 			}
 		}
 		if (!publicAlreadyInDB) {
-			int id = -1;
+			long id = -1;
 			switch(selection) {
 			case Genes:
-				id = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-						"INSERT INTO " + analysis.getFromUserAnnotationsGenes()
-						+ "(`gene_symbol`, `username`, `gene_comments`) " +
-						"VALUES ('"+element+"', 'PUBLIC', '')");
-				break;
-			case Samples:
-				int project_id = -1;
 				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT project_id "
-								+ "FROM projects JOIN projects_analyses USING (project_id)"
-								+ "WHERE analysis = '"+analysis+"' AND sample = '"+element+"'"
-						)) {
-					if(res.next()){
-						project_id = res.getInt("project_id");
+						Table.selectFrom(Stream.of(Field.gene_id), Stream.of(Field.gene_symbol), analysis)
+						+ " WHERE `"+Field.gene_symbol+"` = '"+element+"'")){
+					if (res.next()) {
+						id = res.getLong(Field.gene_id.getName());
+						Highlander.getDB().insert(Schema.HIGHLANDER, 
+								"INSERT INTO " + Table.quoted(Suffix._user_annotations_genes, analysis)
+								+ "(`"+Field.gene_id+"`, `"+Field.username+"`, `gene_comments`) " +
+								"VALUES ("+id+", 'PUBLIC', '')");
+					}else {
+						throw new Exception("gene_id not found for gene " + element + " in analysis " + analysis);
 					}
 				}
-				if (project_id != -1) {
-					id = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-							"INSERT INTO " + analysis.getFromUserAnnotationsSamples()
-							+ "(`project_id`, `username`, `sample_comments`) " +
-							"VALUES ("+project_id+", 'PUBLIC', '')");
-				}else {
-					throw new Exception("project_id not found for sample " + element + " in analysis " + analysis);
+				break;
+			case Samples:
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
+						Table.selectFrom(Stream.of(Field.project_id), Stream.of(Field.sample, Field.analysis), analysis)
+						+ " WHERE `"+Field.sample+"` = '"+element+"' AND `"+Field.analysis+"` = '"+analysis+"'")){
+					if(res.next()){
+						id = res.getLong(Field.project_id.getName());
+						Highlander.getDB().insert(Schema.HIGHLANDER, 
+								"INSERT INTO " + Table.quoted(Suffix.user_annotations_samples)
+								+ "(`"+Field.project_id+"`, `"+Field.username+"`, `sample_comments`) " +
+								"VALUES ("+id+", 'PUBLIC', '')");
+					}else {
+						throw new Exception("project_id not found for sample " + element + " in analysis " + analysis);
+					}
 				}
 				break;
 			case Variants:
 				if (foundInRow != -1) {
 					Variant variant = null;
 					String gene = null;
-					variant = variants.get(privateIds.get(foundInRow));
-					gene = genes.get(privateIds.get(foundInRow));
-					id = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-							"INSERT INTO " + analysis.getFromUserAnnotationsVariants()
-							+ "(`chr`, `pos`, `length`, `reference`, `alternative`, `gene_symbol`, `username`, `variant_comments`) " +
-							"VALUES ('"+variant.getChromosome()+"', "+variant.getPosition()+", "+variant.getLength()+", '"+variant.getReference()+"','"+variant.getAlternative()+"', '"+gene+"', 'PUBLIC', '')");
+					variant = variants.get(publicIds.get(foundInRow));
+					gene = genes.get(publicIds.get(foundInRow));
+					try {
+						id = variant.getVariantGeneId(gene, analysis);
+						Highlander.getDB().insert(Schema.HIGHLANDER, 
+								"INSERT INTO " + Table.from(Suffix._user_annotations_variants, analysis)
+								+ "(`"+Field.variant_id+"`, `"+Field.username+"`, `variant_comments`) " +
+								"VALUES ("+id+", 'PUBLIC', '')");
+					}catch (Exception ex) {
+						throw new Exception("variant not found for variant " + element);
+					}
 				}else {
 					throw new Exception("variant not found for variant " + element);
 				}
@@ -551,20 +575,20 @@ public class CommentsManager extends JFrame {
 						if (!publicIds.containsKey(row) || privateIds.get(row) == null) {
 							addElement(target);
 						}
-						int variantAnnotationId = privateIds.get(row);
+						long variantAnnotationId = privateIds.get(row);
 						String table = "";
 						Field field = null;
 						switch(selection) {
 						case Genes:
-							table = analysis.getFromUserAnnotationsGenesPrivate();
+							table = Table.fromUserAnnotationsGenesPrivate(analysis);
 							field = Field.gene_comments_private;
 							break;
 						case Samples:
-							table = analysis.getFromUserAnnotationsSamplesPrivate();
+							table = Table.fromUserAnnotationsSamplesPrivate();
 							field = Field.sample_comments_private;
 							break;
 						case Variants:
-							table = analysis.getFromUserAnnotationsVariantsPrivate();
+							table = Table.fromUserAnnotationsVariantsPrivate(analysis);
 							field = Field.variant_comments_private;
 							break;
 						}
@@ -603,20 +627,20 @@ public class CommentsManager extends JFrame {
 						if (!publicIds.containsKey(row) || publicIds.get(row) == null) {
 							addElement(target);
 						}
-						int variantAnnotationId = publicIds.get(row);
+						long variantAnnotationId = publicIds.get(row);
 						String table = "";
 						Field field = null;
 						switch(selection) {
 						case Genes:
-							table = analysis.getFromUserAnnotationsGenesPublic();
+							table = Table.fromUserAnnotationsGenesPublic(analysis);
 							field = Field.gene_comments_public;
 							break;
 						case Samples:
-							table = analysis.getFromUserAnnotationsSamplesPublic();
+							table = Table.fromUserAnnotationsSamplesPublic();
 							field = Field.sample_comments_public;
 							break;
 						case Variants:
-							table = analysis.getFromUserAnnotationsVariantsPublic();
+							table = Table.fromUserAnnotationsVariantsPublic(analysis);
 							field = Field.variant_comments_public;
 							break;
 						}

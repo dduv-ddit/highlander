@@ -70,13 +70,16 @@ import be.uclouvain.ngs.highlander.administration.UI.ManagerPanel;
 import be.uclouvain.ngs.highlander.administration.UI.ProjectManager;
 import be.uclouvain.ngs.highlander.database.Category;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.database.Results;
-import be.uclouvain.ngs.highlander.database.SqlGenerator;
 import be.uclouvain.ngs.highlander.database.Field.Annotation;
 import be.uclouvain.ngs.highlander.database.Field.JSon;
 import be.uclouvain.ngs.highlander.database.Field.Tag;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.SqlGenerator;
+import be.uclouvain.ngs.highlander.database.Table.Level;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
+import be.uclouvain.ngs.highlander.datatype.Reference;
 
 /**
 * @author Raphael Helaers
@@ -370,7 +373,7 @@ public class FieldsPanel extends ManagerPanel {
 	private void fill(Field field){
 		scrollData.setViewportView(null);
 		if (field != null) {
-			if (field.getTableSuffix().equals("_custom_annotations") && !field.equals(Field.variant_custom_id)) {
+			if (field.getTableSuffix().isCustomTable()) {
 				deleteFieldButton.setEnabled(true);
 			}else {
 				deleteFieldButton.setEnabled(false);
@@ -393,7 +396,7 @@ public class FieldsPanel extends ManagerPanel {
 			JTextField txtFieldName = new JTextField(field.getName());
 			txtFieldName.setToolTipText(tooltipFieldName);
 			panel.add(txtFieldName, new GridBagConstraints(1, row, 2, 1, 1.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.HORIZONTAL, new Insets(5, 5, 5, 5), 0, 0));
-			if (field.getTableSuffix().equals("_custom_annotations") && !field.equals(Field.variant_custom_id)) {
+			if (field.getTableSuffix().isCustomTable()) {
 				txtFieldName.setInputVerifier(new InputVerifier() {
 					@Override
 					public boolean verify(JComponent input) {
@@ -581,7 +584,7 @@ public class FieldsPanel extends ManagerPanel {
 			JTextField txtSQLType = new JTextField(field.getSqlDatatype());
 			txtSQLType.setToolTipText(tooltipSQLType);
 			panel.add(txtSQLType, new GridBagConstraints(1, row, 2, 1, 1.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.HORIZONTAL, new Insets(5, 5, 5, 5), 0, 0));
-			if (field.getTableSuffix().equals("_custom_annotations") && !field.equals(Field.variant_custom_id)) {
+			if (field.getTableSuffix().isCustomTable()) {
 				txtSQLType.setInputVerifier(new InputVerifier() {
 					@Override
 					public boolean verify(JComponent input) {
@@ -609,19 +612,41 @@ public class FieldsPanel extends ManagerPanel {
 										});
 										field.setSqlDatatype(inputTxtField.getText());
 										try {
-											for (final Analysis analysis : manager.getAvailableAnalysesAsArray()) {
-												try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ field.getTable(analysis))) {
-													while (res.next()){
-														String column = Highlander.getDB().getDescribeColumnName(Schema.HIGHLANDER, res);
-														if (column.equals(field.getName())) {
-															List<Field> list = new ArrayList<>();
-															list.add(field);
-															for (String query : SqlGenerator.split(SqlGenerator.modifyColumnsFromCustomAnnotations(analysis, list))) {
-																try {
-																	ProjectManager.toConsole(query);
-																	Highlander.getDB().update(Schema.HIGHLANDER, query);
-																}catch(Exception ex) {
-																	ProjectManager.toConsole(ex);
+											if (field.getTableSuffix().getLevel() == Level.ANALYSIS) {
+												for (final AnalysisFull analysis : manager.getAvailableAnalysesAsArray()) {
+													try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ field.getTable(analysis))) {
+														while (res.next()){
+															String column = Highlander.getDB().getDescribeColumnName(res);
+															if (column.equals(field.getName())) {
+																List<Field> list = new ArrayList<>();
+																list.add(field);
+																for (String query : SqlGenerator.split(SqlGenerator.modifyColumnsFromCustomAnnotationsVarSamples(analysis, list))) {
+																	try {
+																		ProjectManager.toConsole(query);
+																		Highlander.getDB().update(Schema.HIGHLANDER, query);
+																	}catch(Exception ex) {
+																		ProjectManager.toConsole(ex);
+																	}
+																}
+															}
+														}
+													}
+												}												
+											}else {
+												for (final Reference reference : manager.getAvailableReferencesAsArray()) {
+													try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ field.getTable(reference))) {
+														while (res.next()){
+															String column = Highlander.getDB().getDescribeColumnName(res);
+															if (column.equals(field.getName())) {
+																List<Field> list = new ArrayList<>();
+																list.add(field);
+																for (String query : SqlGenerator.split(SqlGenerator.modifyColumnsFromCustomAnnotationsVarGenes(reference, list))) {
+																	try {
+																		ProjectManager.toConsole(query);
+																		Highlander.getDB().update(Schema.HIGHLANDER, query);
+																	}catch(Exception ex) {
+																		ProjectManager.toConsole(ex);
+																	}
 																}
 															}
 														}
@@ -650,7 +675,7 @@ public class FieldsPanel extends ManagerPanel {
 				txtSQLType.setEnabled(false);
 			}
 			row++;
-			
+		
 			String tooltipJson = "<html>The JSON path used when exporting to that format.<br>"
 					+ "</html>";
 			JLabel labelJson = new JLabel("JSON path");
@@ -859,69 +884,144 @@ public class FieldsPanel extends ManagerPanel {
 			
 			JPanel lowerPanel = new JPanel(new FlowLayout(FlowLayout.LEADING, 10, 5));
 			
-			String tooltipAnalysesExist = "<html>Analyses in which this field exists.<br>"
-					+ "If you uncheck an analysis, the field will be <b>deleted</b> in the analysis, with <b>all variant data</b> (this data <b>cannot be recovered</b>)."
-					+ "</html>";
-			JPanel panel_analyses_exist = new JPanel(new GridBagLayout());
-			panel_analyses_exist.setBorder(BorderFactory.createTitledBorder("Field exists in"));
-			int x = 0;
-			for (final Analysis analysis : manager.getAvailableAnalysesAsArray()) {
-				JCheckBox box = new JCheckBox(analysis.toString());
-				List<String> columns = new ArrayList<String>();
-				try {
-					try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ field.getTable(analysis))) {
-						while (res.next()){
-							columns.add(Highlander.getDB().getDescribeColumnName(Schema.HIGHLANDER, res));
+			if (field.getTableSuffix().getLevel() == Level.ANALYSIS) {
+				String tooltipAnalysesExist = "<html>Analyses in which this field exists.<br>"
+						+ "If you uncheck an analysis, the field will be <b>deleted</b> in the analysis, with <b>all variant data</b> (this data <b>cannot be recovered</b>)."
+						+ "</html>";
+				JPanel panel_analyses_exist = new JPanel(new GridBagLayout());
+				panel_analyses_exist.setBorder(BorderFactory.createTitledBorder("Field exists in"));
+				int x = 0;
+				for (final AnalysisFull analysis : manager.getAvailableAnalysesAsArray()) {
+					JCheckBox box = new JCheckBox(analysis.toString());
+					List<String> columns = new ArrayList<String>();
+					try {
+						try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ field.getTable(analysis))) {
+							while (res.next()){
+								columns.add(Highlander.getDB().getDescribeColumnName(res));
+							}
 						}
+						box.setSelected(columns.contains(field.getName()));
+					}catch(Exception ex) {
+						ProjectManager.toConsole(ex);
+						box.setEnabled(false);
 					}
-					box.setSelected(columns.contains(field.getName()));
-				}catch(Exception ex) {
-					ProjectManager.toConsole(ex);
-					box.setEnabled(false);
+					box.setToolTipText(tooltipAnalysesExist);
+					if (!field.getTableSuffix().isCustomTable()) {
+						box.setEnabled(false);
+					}
+					box.addItemListener(new ItemListener() {
+						@Override
+						public void itemStateChanged(ItemEvent e) {
+							List<Field> fields = new ArrayList<>();
+							fields.add(field);
+							if (e.getStateChange() == ItemEvent.SELECTED) {
+								for (String query : SqlGenerator.split(SqlGenerator.addColumnsToCustomAnnotationsVarSamples(analysis, fields))) {
+									try {
+										ProjectManager.toConsole(query);
+										Highlander.getDB().update(Schema.HIGHLANDER, query);
+									}catch(Exception ex) {
+										ProjectManager.toConsole(ex);
+									}
+								}
+								field.addAnalysis(analysis);
+							}else {
+								for (String query : SqlGenerator.split(SqlGenerator.removeColumnsFromCustomAnnotationsVarSamples(analysis, fields))) {
+									try {
+										ProjectManager.toConsole(query);
+										Highlander.getDB().update(Schema.HIGHLANDER, query);
+									}catch(Exception ex) {
+										ProjectManager.toConsole(ex);
+									}
+								}
+								field.removeAnalysis(analysis);
+								fill(field);
+							}
+							try {
+								field.update();
+							}catch(Exception ex) {
+								ProjectManager.toConsole(ex);
+							}
+						}
+					});
+					panel_analyses_exist.add(box, new GridBagConstraints(0, x, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+					x++;
 				}
-				box.setToolTipText(tooltipAnalysesExist);
-				if (!field.getTableSuffix().equals("_custom_annotations")) {
-					box.setEnabled(false);
-				}
-				box.addItemListener(new ItemListener() {
-					@Override
-					public void itemStateChanged(ItemEvent e) {
-						List<Field> fields = new ArrayList<>();
-						fields.add(field);
-						if (e.getStateChange() == ItemEvent.SELECTED) {
-							for (String query : SqlGenerator.split(SqlGenerator.addColumnsToCustomAnnotations(analysis, fields))) {
+				panel_analyses_exist.setToolTipText(tooltipAnalysesExist);
+				lowerPanel.add(panel_analyses_exist);
+			}else {
+				String tooltipReferencesExist = "<html>References in which this field exists.<br>"
+						+ "If you uncheck a reference, the field will be <b>deleted</b> in the reference, with <b>all variant data</b> (this data <b>cannot be recovered</b>)."
+						+ "</html>";
+				JPanel panel_references_exist = new JPanel(new GridBagLayout());
+				panel_references_exist.setBorder(BorderFactory.createTitledBorder("Field exists in"));
+				int x = 0;
+				for (final Reference reference : manager.getAvailableReferencesAsArray()) {
+					JCheckBox box = new JCheckBox(reference.toString());
+					List<String> columns = new ArrayList<String>();
+					try {
+						try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "DESCRIBE "+ field.getTable(reference))) {
+							while (res.next()){
+								columns.add(Highlander.getDB().getDescribeColumnName(res));
+							}
+						}
+						box.setSelected(columns.contains(field.getName()));
+					}catch(Exception ex) {
+						ProjectManager.toConsole(ex);
+						box.setEnabled(false);
+					}
+					box.setToolTipText(tooltipReferencesExist);
+					if (!field.getTableSuffix().isCustomTable()) {
+						box.setEnabled(false);
+					}
+					box.addItemListener(new ItemListener() {
+						@Override
+						public void itemStateChanged(ItemEvent e) {
+							List<Field> fields = new ArrayList<>();
+							fields.add(field);
+							if (e.getStateChange() == ItemEvent.SELECTED) {
 								try {
-									ProjectManager.toConsole(query);
-									Highlander.getDB().update(Schema.HIGHLANDER, query);
+									for (String query : SqlGenerator.split(SqlGenerator.addColumnsToCustomAnnotationsVarGenes(reference, fields))) {
+										ProjectManager.toConsole(query);
+										Highlander.getDB().update(Schema.HIGHLANDER, query);
+									}
 								}catch(Exception ex) {
 									ProjectManager.toConsole(ex);
 								}
-							}
-							field.addAnalysis(analysis);
-						}else {
-							for (String query : SqlGenerator.split(SqlGenerator.removeColumnsFromCustomAnnotations(analysis, fields))) {
+								for (AnalysisFull analysis : manager.getAvailableAnalysesAsArray()) {
+									if (analysis.getReference().equals(reference)) {
+										field.addAnalysis(analysis);																			
+									}
+								}
+							}else {
 								try {
-									ProjectManager.toConsole(query);
-									Highlander.getDB().update(Schema.HIGHLANDER, query);
+									for (String query : SqlGenerator.split(SqlGenerator.removeColumnsFromCustomAnnotationsVarGenes(reference, fields))) {
+										ProjectManager.toConsole(query);
+										Highlander.getDB().update(Schema.HIGHLANDER, query);
+									}
 								}catch(Exception ex) {
 									ProjectManager.toConsole(ex);
 								}
+								for (AnalysisFull analysis : manager.getAvailableAnalysesAsArray()) {
+									if (analysis.getReference().equals(reference)) {
+										field.removeAnalysis(analysis);
+									}
+								}
+								fill(field);
 							}
-							field.removeAnalysis(analysis);
-							fill(field);
+							try {
+								field.update();
+							}catch(Exception ex) {
+								ProjectManager.toConsole(ex);
+							}
 						}
-						try {
-							field.update();
-						}catch(Exception ex) {
-							ProjectManager.toConsole(ex);
-						}
-					}
-				});
-				panel_analyses_exist.add(box, new GridBagConstraints(0, x, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
-				x++;
+					});
+					panel_references_exist.add(box, new GridBagConstraints(0, x, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+					x++;
+				}
+				panel_references_exist.setToolTipText(tooltipReferencesExist);
+				lowerPanel.add(panel_references_exist);
 			}
-			panel_analyses_exist.setToolTipText(tooltipAnalysesExist);
-			lowerPanel.add(panel_analyses_exist);
+
 
 			String tooltipAnalysesShow = "<html>Analyses in which this field is visible in Highlander client.<br>"
 					+ "If you uncheck an analysis, the field and variant data linked to it will still exist in the database,<br>"
@@ -932,7 +1032,7 @@ public class FieldsPanel extends ManagerPanel {
 			JPanel panel_analyses_show = new JPanel(new GridBagLayout());
 			panel_analyses_show.setBorder(BorderFactory.createTitledBorder("Field visible in"));
 			int y = 0;
-			for (final Analysis analysis : manager.getAvailableAnalysesAsArray()) {
+			for (final AnalysisFull analysis : manager.getAvailableAnalysesAsArray()) {
 				JCheckBox box = new JCheckBox(analysis.toString());
 				box.setSelected(field.getAnalyses().contains(analysis));
 				box.setToolTipText(tooltipAnalysesShow);
@@ -957,10 +1057,99 @@ public class FieldsPanel extends ManagerPanel {
 			panel_analyses_show.setToolTipText(tooltipAnalysesShow);
 			lowerPanel.add(panel_analyses_show);
 			
+			String tooltipLinks = "<html>Define if a field can have different value per variant, per gene, per sample or per combination of variant/gene/sample.<br>"
+					+ "You cannot change this setting for non-custom fields, as it is defined according to the annotation pattern.<br>"
+					+ "For custom fields, you can define it at field creation. To modify it afterwards, you have to delete the field (loosing all existing data) and create it again with the right settings, as changing this setting will alter the database tables of analyses where the field exists.<br>"
+					+ "<ul>"
+					+ "<li><b>Variant</b>: field have a different value for each variant, e.g. gnomad scores.</li>"
+					+ "<li><b>Gene</b>: field have a different value for each gene, e.g. PLi score, gene expression.</li>"
+					+ "<li><b>Sample</b>: field have a different value for each sample, e.g. read length, capture kit.</li>"
+					+ "<li><b>Variant+Gene</b>: field have a different value for each combination of variant and gene, e.g. impact prediction scores.</li>"
+					+ "<li><b>Variant+Sample</b>: field have a different value for each combination of variant and sample, e.g. read depth.</li>"
+					+ "<li><b>Variant+Gene+Sample</b>: field have a different value for each combination of variant, gene and sample, e.g. user annotations such as ACMG evaluation, check_insilico, evaluation_comments.</li>"
+					+ "</ul>"
+					+ "Other combinations are not possible because they don't make sense for variant annotation.<br>"
+					+ "</html>";
+			JPanel panel_links = new JPanel(new GridBagLayout());
+			panel_links.setBorder(BorderFactory.createTitledBorder("Field linked to (combination of)"));
+			int t = 0;
+
+			JCheckBox boxVariant = new JCheckBox("Variant");
+			boxVariant.setSelected(field.isPerVariant());
+			boxVariant.setToolTipText(tooltipLinks);
+			boxVariant.addItemListener(new ItemListener() {
+				@Override
+				public void itemStateChanged(ItemEvent e) {
+					if (e.getStateChange() == ItemEvent.SELECTED) {
+						field.setPerVariant(true);
+					}else {
+						field.setPerVariant(false);
+					}
+					try {
+						field.update();
+					}catch(Exception ex) {
+						ProjectManager.toConsole(ex);
+					}
+				}
+			});
+			panel_links.add(boxVariant, new GridBagConstraints(0, t, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+			t++;
+			boxVariant.setEnabled(false);
+
+			JCheckBox boxGene = new JCheckBox("Gene");
+			boxGene.setSelected(field.isPerGene());
+			boxGene.setToolTipText(tooltipLinks);
+			boxGene.addItemListener(new ItemListener() {
+				@Override
+				public void itemStateChanged(ItemEvent e) {
+					if (e.getStateChange() == ItemEvent.SELECTED) {
+						field.setPerGene(true);
+					}else {
+						field.setPerGene(false);
+					}
+					try {
+						field.update();
+					}catch(Exception ex) {
+						ProjectManager.toConsole(ex);
+					}
+				}
+			});
+			panel_links.add(boxGene, new GridBagConstraints(0, t, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+			t++;
+			boxGene.setEnabled(false);
+
+			JCheckBox boxSample = new JCheckBox("Sample");
+			boxSample.setSelected(field.isPerSample());
+			boxSample.setToolTipText(tooltipLinks);
+			boxSample.addItemListener(new ItemListener() {
+				@Override
+				public void itemStateChanged(ItemEvent e) {
+					if (e.getStateChange() == ItemEvent.SELECTED) {
+						field.setPerSample(true);
+					}else {
+						field.setPerSample(false);
+					}
+					try {
+						field.update();
+					}catch(Exception ex) {
+						ProjectManager.toConsole(ex);
+					}
+				}
+			});
+			panel_links.add(boxSample, new GridBagConstraints(0, t, 1, 1, 0.0, 0.0, GridBagConstraints.WEST, GridBagConstraints.NONE, new Insets(5, 5, 5, 5), 0, 0));
+			t++;
+			boxSample.setEnabled(false);
+
+			panel_links.setToolTipText(tooltipLinks);
+			lowerPanel.add(panel_links);
+			
 			String tooltipTags = "<html>Tags are used in Highlander for different purposes.<br>"
 					+ "<ul>"
 					+ "<li><b>FORMAT_PERCENT_0</b>: field is a value between 0 and 1 that should be displayed as a percentage without decimals.<br> <i>e.g.</i> 0.7234 will be displayed 72%.</li>"
 					+ "<li><b>FORMAT_PERCENT_2</b>: field is a value between 0 and 1 that should be displayed as a percentage with 2 decimals.<br> <i>e.g.</i> 0.7234 will be displayed 72.34%.</li>"
+					+ "<li><b>IMPACT_RANKSCORE</b>: field is a Rank score for impact prediction, generally from dbNSFP (used e.g. in impact prediction spiderchart).</li>"
+					+ "<li><b>IMPACT_PREDICTION</b>: field is a prediction (e.g. DAMAGING) for impact prediction (used for functionnalities that gather impact prediction tools).</li>"
+					+ "<li><b>IMPACT_RANKSCORE</b>: field is a Rank score for conservation, generally from dbNSFP (used e.g. in conservation spiderchart).</li>"
 					+ "</ul>"
 					+ "</html>";
 			JPanel panel_tags = new JPanel(new GridBagLayout());
@@ -1211,6 +1400,10 @@ public class FieldsPanel extends ManagerPanel {
 			}else if (Field.getAvailableFields(false).contains(new Field(fieldStr))){
 				JOptionPane.showMessageDialog(this, "Field '"+fieldStr+"' already exists", "Error", JOptionPane.ERROR_MESSAGE, Img.Cross.getScaledIcon(64));
 			}else{
+				Object linkRes = JOptionPane.showInputDialog(this, "Field have different value for each combination of variant and ...", "Creating custom field", JOptionPane.QUESTION_MESSAGE, Img.AddMain.getScaledIcon(64), new String[]{"Gene", "Sample"}, "Gene");
+				if (linkRes == null) {
+					return;
+				}
 				SwingUtilities.invokeLater(new Runnable() {
 					@Override
 					public void run() {
@@ -1222,10 +1415,20 @@ public class FieldsPanel extends ManagerPanel {
 					ProjectManager.setHardUpdate(true);
 					Field newField = new Field(fieldStr);
 					newField.setCategory(listCategories.getSelectedValue());
-					newField.setTableSuffix("_custom_annotations");
 					newField.setDescription("");
 					newField.setSource("");
 					newField.setAnnotation(Annotation.VCF);
+					if (linkRes.toString().equals("Gene")) {
+						newField.setPerVariant(true);
+						newField.setPerGene(true);
+						newField.setPerSample(false);
+						newField.setTableSuffix(Suffix._custom_annotations_vargenes);
+					}else {
+						newField.setPerVariant(true);
+						newField.setPerGene(false);
+						newField.setPerSample(true);
+						newField.setTableSuffix(Suffix._custom_annotations_varsamples);
+					}
 					ProjectManager.toConsole("-----------------------------------------------------");
 					ProjectManager.toConsole("Creating custom field " + newField);
 					newField.insert();
@@ -1253,7 +1456,7 @@ public class FieldsPanel extends ManagerPanel {
 	}
 
 	public void deleteCustomField(Field field){
-		if (!field.getTableSuffix().equals("_custom_annotations") && !field.equals(Field.variant_custom_id)) {
+		if (!field.getTableSuffix().isCustomTable()) {
 			//Only custom fields can be deleted
 			return;
 		}
@@ -1373,7 +1576,7 @@ public class FieldsPanel extends ManagerPanel {
 			JLabel label = (JLabel) comp;
 			Field field = (Field)value;
 			label.setText(value.toString());
-			if (field.getTableSuffix().equals("_custom_annotations") && !field.equals(Field.variant_custom_id)){
+			if (field.getTableSuffix().isCustomTable()){
 				label.setForeground(new Color(72,0,255));
 			}
 			if (isSelected) {

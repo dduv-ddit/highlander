@@ -59,8 +59,11 @@ import be.uclouvain.ngs.highlander.administration.script.IonTorrent;
 import be.uclouvain.ngs.highlander.administration.script.MiSeq;
 import be.uclouvain.ngs.highlander.administration.script.Script;
 import be.uclouvain.ngs.highlander.administration.script.Solid;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 /**
@@ -112,7 +115,7 @@ public class RelauncherPanel extends ManagerPanel {
 		panel_platform.add(scriptBox, BorderLayout.NORTH);
 
 		List<String> platforms = new ArrayList<>();
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT DISTINCT(`platform`) as avp FROM `projects` ORDER BY avp")) {			
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT DISTINCT(`platform`) as avp "+Table.from(Suffix.projects_info)+" ORDER BY avp")) {			
 			while (res.next()){
 				platforms.add(res.getString(1));
 			}
@@ -263,14 +266,16 @@ public class RelauncherPanel extends ManagerPanel {
 			}
 			ResultSet res = DB.select(Schema.HIGHLANDER, 
 					"SELECT `run_label`, `kit`, `pair_end`, `reference`, `run_path`, `comments`, GROUP_CONCAT(DISTINCT a.analysis) as analyses " +
-					"FROM `projects` as p JOIN projects_analyses as a ON p.project_id = a.project_id " +
+					"FROM `projects` as p JOIN projects_info USING (project_id) as i JOIN projects_analyses as a ON p.project_id = a.project_id " +
 					"WHERE platform IN ("+platform+") AND run_path IS NOT NULL GROUP BY p.project_id");
 			 */
 			AnalysisFull analysis = (AnalysisFull)analysisBox.getSelectedItem();
 			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT `run_label`, `kit`, `pair_end`, `run_path`, `comments`, GROUP_CONCAT(DISTINCT a.analysis) as analyses " +
-							"FROM `projects` as p JOIN projects_analyses as a USING (project_id) " +
-							"WHERE a.analysis = '"+analysis+"' AND run_path IS NOT NULL GROUP BY p.project_id")){
+					"SELECT `run_label`, `kit`, `pair_end`, `run_path`, `comments`, GROUP_CONCAT(DISTINCT a.analysis) as analyses "
+							+ Table.from(Suffix.projects)
+							+ Table.join(Suffix.projects_info, "i")
+							+ Table.join(Suffix.projects_analyses, "a")
+							+ "WHERE a.analysis = '"+analysis+"' AND run_path IS NOT NULL GROUP BY " + Field.project_id)){
 				while (res.next()){
 					Project p = new Project();
 					p.run_label = res.getString("run_label");

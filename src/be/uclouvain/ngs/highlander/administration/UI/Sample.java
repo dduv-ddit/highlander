@@ -25,12 +25,16 @@ package be.uclouvain.ngs.highlander.administration.UI;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import be.uclouvain.ngs.highlander.Tools;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.Field.SampleType;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 
 /**
 * @author Raphael Helaers
@@ -82,7 +86,7 @@ public class Sample {
 			index_case = false;
 		}
 		pathology = model.getValueAt(row, model.getColumn("pathology")).toString().trim();
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT pathology_id FROM pathologies WHERE pathology = '"+pathology+"'")){
+		try (Results res = DB.select(Schema.HIGHLANDER, Table.selectFrom(Stream.of(Field.pathology_id), Stream.of(Field.pathology), null) + "WHERE "+Field.pathology+" = '"+pathology+"'")){
 			if (res.next()) {
 				pathology_id = res.getInt("pathology_id");
 			}else {
@@ -96,7 +100,7 @@ public class Sample {
 			population_id = -1;
 		}else {
 			population = model.getValueAt(row, model.getColumn("population")).toString();
-			try (Results res = DB.select(Schema.HIGHLANDER, "SELECT population_id FROM populations WHERE population = '"+population+"'")){
+			try (Results res = DB.select(Schema.HIGHLANDER, Table.selectFrom(Stream.of(Field.population_id), Stream.of(Field.population), null) + "WHERE "+Field.population+" = '"+population+"'")){
 				if (res.next()) {
 					population_id = res.getInt("population_id");
 				}else {
@@ -145,11 +149,12 @@ public class Sample {
 	}
 
 	public Sample(int dbId) throws Exception {
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT p.*, p2.sample as normal_sample, pathologies.pathology, populations.population "
-				+ "FROM projects as p "
-				+ "LEFT JOIN pathologies USING (pathology_id) "
-				+ "LEFT JOIN populations USING (population_id) "
-				+ "LEFT JOIN projects as p2 ON p.normal_id = p2.project_id "
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT p.*, pi.*, p2.sample as normal_sample, pathologies.pathology, populations.population "
+				+ Table.from(Suffix.projects) + " as p"
+				+ Table.join(Suffix.projects_info, "pi")
+				+ Table.join(Suffix.pathologies)
+				+ Table.join(Suffix.populations)
+				+ "LEFT JOIN " + Table.quoted(Suffix.projects) + " as p2 ON pi.normal_id = p2.project_id "
 				+ "WHERE p.project_id = " + dbId)) {
 			if (res.next()){
 				platform = res.getString("platform");
@@ -209,16 +214,18 @@ public class Sample {
 	}
 
 	public int insertInDb() throws Exception {
-		int id = DB.insertAndGetAutoId(Schema.HIGHLANDER, "INSERT INTO `projects` SET" +
+		int id = (int)DB.insertAndGetAutoId(Schema.HIGHLANDER, "INSERT INTO "+Table.quoted(Suffix.projects)+" SET" +
+				" `pathology_id` = "+pathology_id+"," +
+				((population_id != -1)?" `population_id` = '"+population_id+"',":"") +
+				" `sample` = '"+DB.format(Schema.HIGHLANDER, sample)+"'");
+		DB.insert(Schema.HIGHLANDER, "INSERT INTO "+Table.quoted(Suffix.projects_info)+" SET" +
+				" `project_id` = "+id+"," +
 				" `platform` = '"+platform.toString()+"'," +
 				" `sequencing_target` = '"+DB.format(Schema.HIGHLANDER, sequencing_target)+"'," +
 				" `outsourcing` = '"+DB.format(Schema.HIGHLANDER, outsourcing)+"'," +
 				" `family` = '"+DB.format(Schema.HIGHLANDER, family)+"'," +
 				" `individual` = '"+DB.format(Schema.HIGHLANDER, individual)+"'," +
-				" `sample` = '"+DB.format(Schema.HIGHLANDER, sample)+"'," +
 				" `index_case` = "+index_case+"," +
-				" `pathology_id` = "+pathology_id+"," +
-				((population_id != -1)?" `population_id` = '"+population_id+"',":"") +
 				" `sample_type` = '"+sample_type+"'," +
 				" `barcode` = '"+barcode+"'," +
 				((kit != null)?" `kit` = '"+DB.format(Schema.HIGHLANDER, kit.toString())+"',":"") +
@@ -238,7 +245,7 @@ public class Sample {
 
 	public void insertInDbUsers(int id) throws Exception {
 		for (String user : users){
-			DB.insert(Schema.HIGHLANDER, "INSERT INTO `projects_users` SET `project_id` = "+id+", `username` = '"+user+"'");
+			DB.insert(Schema.HIGHLANDER, "INSERT INTO "+Table.quoted(Suffix.projects_users)+" SET `"+Field.project_id+"` = "+id+", `username` = '"+user+"'");
 		}
 	}
 
@@ -246,16 +253,18 @@ public class Sample {
 		ProjectManager.toConsole("-----------------------------------------------------");
 		Sample old = new Sample(id);
 		ProjectManager.toConsole("Modify data in projects table");
-		DB.update(Schema.HIGHLANDER, "UPDATE `projects` SET" +
+		DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects)+" SET" +
+				" `pathology_id` = "+pathology_id+"," +
+				((population_id != -1)?" `population_id` = "+population_id+",":"") +
+				" `sample` = '"+DB.format(Schema.HIGHLANDER, sample)+"'" +
+				" WHERE `"+Field.project_id+"` = " + id);
+		DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects_info)+" SET" +
 				" `platform` = '"+platform.toString()+"'," +
 				" `sequencing_target` = '"+DB.format(Schema.HIGHLANDER, sequencing_target)+"'," +
 				" `outsourcing` = '"+DB.format(Schema.HIGHLANDER, outsourcing)+"'," +
 				" `family` = '"+DB.format(Schema.HIGHLANDER, family)+"'," +
 				" `individual` = '"+DB.format(Schema.HIGHLANDER, individual)+"'," +
-				" `sample` = '"+DB.format(Schema.HIGHLANDER, sample)+"'," +
 				" `index_case` = "+index_case+"," +
-				" `pathology_id` = "+pathology_id+"," +
-				((population_id != -1)?" `population_id` = "+population_id+",":"") +
 				" `sample_type` = '"+sample_type+"'," +
 				" `barcode` = '"+barcode+"'," +
 				((kit != null)?" `kit` = '"+DB.format(Schema.HIGHLANDER, kit.toString())+"',":"") +
@@ -269,9 +278,9 @@ public class Sample {
 				" `run_name` = '"+DB.format(Schema.HIGHLANDER, run_name)+"'," +
 				" `run_label` = '"+DB.format(Schema.HIGHLANDER, run_label)+"'," +
 				" `comments` = '"+DB.format(Schema.HIGHLANDER, comments)+"'" +
-				" WHERE project_id = " + id);
+				" WHERE `"+Field.project_id+"` = " + id);
 		ProjectManager.toConsole("Changing projects_users table");
-		DB.update(Schema.HIGHLANDER, "DELETE FROM projects_users WHERE project_id = " + id);
+		DB.update(Schema.HIGHLANDER, Table.deleteFrom(Suffix.projects_users)+" WHERE `"+Field.project_id+"` = " + id);
 		insertInDbUsers(id);
 		for (String analysis : analyses) {
 			DB.update(Schema.HIGHLANDER, "UPDATE `"+analysis+"_possible_values` SET `value` = '"+DB.format(Schema.HIGHLANDER, sample)+"' WHERE `field` = 'sample' AND `value` = '"+old.sample+"'");
@@ -288,7 +297,7 @@ public class Sample {
 			try{
 				String run_path = "";
 				String newName = "";
-				try (Results res = DB.select(Schema.HIGHLANDER, "SELECT sample, run_path FROM `projects` JOIN projects_analyses USING (project_id) WHERE `analysis` = '"+analysis+"' AND project_id = "+projectId)) {
+				try (Results res = DB.select(Schema.HIGHLANDER, "SELECT sample, run_path "+Table.from(Suffix.projects)+Table.join(Suffix.projects_info)+Table.join(Suffix.projects_analyses)+"WHERE `analysis` = '"+analysis+"' AND project_id = "+projectId)) {
 					if (res.next()){
 						newName = res.getString("sample");
 						run_path = res.getString("run_path");
@@ -330,7 +339,7 @@ public class Sample {
 					manager.disconnectFromHighlander();
 					*/
 					//Rename path in database
-					DB.update(Schema.HIGHLANDER, "UPDATE projects_analyses SET run_path = '"+run_path.replace(oldName, newName)+"' WHERE `analysis` = '"+analysis+"' AND project_id = "+projectId);
+					DB.update(Schema.HIGHLANDER, "UPDATE "+Table.quoted(Suffix.projects_analyses)+" SET run_path = '"+run_path.replace(oldName, newName)+"' WHERE `analysis` = '"+analysis+"' AND project_id = "+projectId);
 				}
 			}catch(Exception ex){
 				Tools.exception(ex);
@@ -392,7 +401,7 @@ public class Sample {
 
 	public void setPathology(String pathology) {
 		this.pathology = pathology;
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT pathology_id FROM pathologies WHERE pathology = '"+pathology+"'")){
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT pathology_id "+Table.from(Suffix.pathologies)+" WHERE pathology = '"+pathology+"'")){
 			if (res.next()) {
 				pathology_id = res.getInt("pathology_id");
 			}else {
@@ -417,7 +426,7 @@ public class Sample {
 	
 	public void setPopulation(String population) {
 		this.population = population;
-		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT population_id FROM populations WHERE population = '"+population+"'")){
+		try (Results res = DB.select(Schema.HIGHLANDER, "SELECT population_id "+Table.from(Suffix.populations)+" WHERE population = '"+population+"'")){
 			if (res.next()) {
 				population_id = res.getInt("population_id");
 			}else {

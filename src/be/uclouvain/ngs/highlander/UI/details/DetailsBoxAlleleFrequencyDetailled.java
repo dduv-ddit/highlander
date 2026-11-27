@@ -60,6 +60,9 @@ import be.uclouvain.ngs.highlander.UI.table.MultiLineTableCellRenderer;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 /**
@@ -80,8 +83,8 @@ public class DetailsBoxAlleleFrequencyDetailled extends DetailsBox {
 	private JTable table;
 	
 	
-	public DetailsBoxAlleleFrequencyDetailled(int variantId, DetailsPanel mainPanel){
-		this.variantSampleId = variantId;
+	public DetailsBoxAlleleFrequencyDetailled(VariantIds variantIds, DetailsPanel mainPanel){
+		this.variantIds = variantIds;
 		this.mainPanel = mainPanel;
 		boolean visible = mainPanel.isBoxVisible(getTitle());				
 		initCommonUI(visible);
@@ -99,7 +102,7 @@ public class DetailsBoxAlleleFrequencyDetailled extends DetailsBox {
 
 	@Override
 	public Palette getColor() {
-		return Field.gnomad_wgs_af.getCategory().getColor();
+		return Field.gnomadg_af.getCategory().getColor();
 	}
 
 	@Override
@@ -111,24 +114,8 @@ public class DetailsBoxAlleleFrequencyDetailled extends DetailsBox {
 	protected void loadDetails(){
 		try {
 			AnalysisFull analysis = Highlander.getCurrentAnalysis();
-			String chr = "";
-			int pos = 0;
-			int length = 0;
-			String reference = "";
-			String alternative = "";
-			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT chr, pos, length, reference, alternative "
-					+ "FROM " + analysis.getFromSampleAnnotations() 
-					+ "WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" = " + variantSampleId)){
-				if (res.next()){
-					chr = res.getString("chr");
-					pos = res.getInt("pos");
-					length = res.getInt("length");
-					reference = res.getString("reference");
-					alternative = res.getString("alternative");
-				}
-			}
-			if (pos >= 0){
+			long variantId = variantIds.variant_id();
+			if (variantId >= 0){
 				map = new EnumMap<>(Filter.class);
 				JPanel filterPanel = new JPanel(new GridLayout(1, 3));
 				ButtonGroup group = new ButtonGroup();
@@ -138,17 +125,20 @@ public class DetailsBoxAlleleFrequencyDetailled extends DetailsBox {
 					
 					try (Results res = DB.select(Schema.HIGHLANDER, 
 							"SELECT "
-									+ Field.pathology.getQuerySelectName(analysis, false)+", "+Field.individual.getQuerySelectName(analysis, false)+", "
+									+ Field.pathology.getQuerySelectName(analysis, false)+", "
+									+ Field.individual.getQuerySelectName(analysis, false)+", "
 									+ "group_concat("+Field.sample.getQuerySelectName(analysis, false)+",' [',SUBSTRING("+Field.zygosity.getQuerySelectName(analysis, false)+",1,3),']' SEPARATOR ', ') as samples, "
-									+ ""+prefix+"_ac, "+prefix+"_an "
-									+	"FROM " + analysis.getFromSampleAnnotations()
-									+ analysis.getJoinProjects()
-									+ analysis.getJoinPathologies()
-									+ analysis.getJoinAlleleFrequenciesPerPathology(true)
-									+ "WHERE `chr` = '"+chr+"' AND `pos` = "+pos+" AND `length` = "+length+" AND "
-									+ "`reference` = '"+reference+"' AND `alternative` = '"+alternative+"' "
+									+ prefix+"_ac, "
+									+ prefix+"_an "
+									+	Table.from(Suffix._sample_annotations, analysis)
+									+	Table.join(Suffix._variant_samples, analysis)
+									+ Table.join(Suffix.projects)
+									+ Table.join(Suffix.projects_info)
+									+ Table.join(Suffix.pathologies)
+									+ Table.join(Suffix._allele_frequencies_per_pathology, analysis, true)
+									+ "WHERE "+Field.variant_id.getQueryWhereName(analysis, false)+" = '"+variantId+"' "
 									+ ((filter == Filter.All) ? "" : "AND "+Field.sample_type.getQueryWhereName(analysis, false)+" = '"+filter+"' ")
-									+ "GROUP BY pathology, "+prefix+"_ac, "+prefix+"_an, individual"
+									+ "GROUP BY "+Field.pathology+", "+prefix+"_ac, "+prefix+"_an, "+Field.individual
 							)) {
 						while (res.next()){
 							String val_individual = res.getString(Field.individual.getName());

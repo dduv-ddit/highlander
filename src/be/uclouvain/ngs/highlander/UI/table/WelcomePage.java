@@ -42,8 +42,11 @@ import javax.swing.text.html.HTMLEditorKit;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources.Img;
 import be.uclouvain.ngs.highlander.Tools;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull.VariantCaller;
 
@@ -153,14 +156,24 @@ public class WelcomePage extends JTextPane {
 		try{
 			DateTimeFormatter df = DateTimeFormatter.ofPattern("dd MMMM yyyy");
 			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-					"SELECT p.project_id, analysis, p.platform, p.sample, pathology, p.sample_type, p.normal_id, p2.sample, p.run_date " +
-					"FROM projects as p " +
-					"JOIN pathologies USING (pathology_id) " +
-					"JOIN projects_users as pu USING (project_id) " +
-					"JOIN projects_analyses as a USING (project_id) " +
-					"LEFT JOIN projects as p2 ON p.normal_id = p2.project_id " +
-					"WHERE pu.username = '"+Highlander.getLoggedUser().getUsername()+"' " +
-					"ORDER BY p.run_date DESC, analysis ASC")){
+					"SELECT p."+Field.project_id+", "
+							+ Field.analysis+", "
+							+ "pi.platform, "
+							+ "p."+Field.sample+", "
+							+ Field.pathology+", "
+							+ "pi."+Field.sample_type+", "
+							+ "pi.normal_id, "
+							+ "p2."+Field.sample+", "
+							+ "pi.run_date "
+							+ Table.from(Suffix.projects)+" as p "
+							+ Table.join(Suffix.projects_info, "pi")
+							+ Table.join(Suffix.pathologies)
+							+ Table.join(Suffix.projects_users)
+							+ Table.join(Suffix.projects_analyses)
+							+ "LEFT JOIN "+Table.quoted(Suffix.projects)+" as p2 ON pi.normal_id = p2."+Field.project_id+" "
+							+ "WHERE "+Field.username+" = '"+Highlander.getLoggedUser().getUsername()+"' "
+							+ "AND "+Field.analysis+" IS NOT NULL "
+							+ "ORDER BY pi.run_date DESC, analysis ASC")){
 				LocalDate currentDate = null;
 				String currentAnalysis = null;
 				boolean first = true;
@@ -168,14 +181,14 @@ public class WelcomePage extends JTextPane {
 				while(res.next()){
 					AnalysisFull analysis = Highlander.getAnalysis(res.getString("analysis"));
 					if (!res.getDate("run_date").equals(currentDate) || !res.getString("analysis").equals(currentAnalysis)){					
-						currentDate = res.getDate("p.run_date");
+						currentDate = res.getDate("pi.run_date");
 						currentAnalysis = res.getString("analysis");
 						if (!first) sb.append("</ul>");
 						else first = false;
 						sb.append("<b>"+currentDate.format(df)+"</b> in "+analysis+" ("+analysis.getSequencingTarget()+" aligned on "+analysis.getReference()+", variants called with "+analysis.getVariantCaller()+")<br><ul>");
 					}
 					String samp = res.getString("sample_type") + " sample with id " + res.getString("p.sample") + " ("+res.getString("pathology")+").";
-					if (analysis.getVariantCaller() == VariantCaller.MUTECT && res.getString("p.normal_id") != null) {
+					if (analysis.getVariantCaller() == VariantCaller.MUTECT && res.getString("pi.normal_id") != null) {
 						samp += " " + res.getString("p2.sample") + " has been used as 'normal' sample for calling.";
 					}
 					sb.append("<li>" + samp + "</li>");

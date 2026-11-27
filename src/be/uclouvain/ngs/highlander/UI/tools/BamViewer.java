@@ -63,6 +63,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JFrame;
@@ -109,6 +110,7 @@ import be.uclouvain.ngs.highlander.UI.table.MultiLineTableCellRenderer;
 import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Interval;
@@ -652,9 +654,9 @@ public class BamViewer extends JFrame {
 							data[row][col] = analysis;
 						}else if (pattern.equals("Pathology")) {
 							String pathology = "UNKNOWN";
-							try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT pathology FROM projects JOIN pathologies USING (pathology_id) WHERE sample = '"+sample+"'")) {
+							try (Results res = Highlander.getDB().select(Schema.HIGHLANDER,  Table.selectFrom(Stream.of(Field.pathology), Stream.of(Field.sample), null) + "WHERE "+Field.sample+" = '"+sample+"'")) {
 								if (res.next()) {
-									pathology = res.getString(1);
+									pathology = res.getString(Field.pathology.getName());
 								}
 							}
 							data[row][col] = pathology;
@@ -769,7 +771,7 @@ public class BamViewer extends JFrame {
 													int exitStatus = Integer.parseInt(output[1]);
 													System.out.println("exit-status: "+exitStatus);
 													if (exitStatus != 0) {
-														//TODO With last tests I always get exit code 126 instead of normal output ... but I still get results ... WTF is happening ????
+														//TODO SHORTTERM - With last tests I always get exit code 126 instead of normal output ... but I still get results ... WTF is happening ????
 														Tools.HttpUtility.setReturnValue(false);
 														return;
 													}
@@ -1050,21 +1052,26 @@ public class BamViewer extends JFrame {
 	}
 
 	public void viewInIGV(){
-		List<String> variants = new ArrayList<String>();
-		String variant = tabbedPane.getTitleAt(tabbedPane.getSelectedIndex());
-		variants.add(variant);
-		Map<String, AnalysisFull> samples = new HashMap<String, AnalysisFull>();
-		for (Interval key : tables.keySet()){
-			if (key.toString().equals(variant)){
-				JTable table = tables.get(key);
-				for (int row : table.getSelectedRows()){
-					samples.put(table.getValueAt(row, 1).toString(), Highlander.getAnalysis(table.getValueAt(row, 0).toString()));
+		try {
+			List<String> variants = new ArrayList<String>();
+			String variant = tabbedPane.getTitleAt(tabbedPane.getSelectedIndex());
+			variants.add(variant);
+			Map<String, AnalysisFull> samples = new HashMap<String, AnalysisFull>();
+			for (Interval key : tables.keySet()){
+				if (key.toString().equals(variant)){
+					JTable table = tables.get(key);
+					for (int row : table.getSelectedRows()){
+						samples.put(table.getValueAt(row, 1).toString(), Highlander.getAnalysis(table.getValueAt(row, 0).toString()));
+					}
 				}
 			}
+			OpenIGV oigv = new OpenIGV(variants, samples);
+			Tools.centerWindow(oigv, false);
+			oigv.setVisible(true);
+		} catch (Exception e) {
+			Tools.exception(e);
+			JOptionPane.showMessageDialog(new JFrame(),  Tools.getMessage("Cannot launch IGV", e), "View in IGV", JOptionPane.ERROR_MESSAGE, Img.Cross.getScaledIcon(64));
 		}
-		OpenIGV oigv = new OpenIGV(variants, samples);
-		Tools.centerWindow(oigv, false);
-		oigv.setVisible(true);
 	}
 
 	public void export(){

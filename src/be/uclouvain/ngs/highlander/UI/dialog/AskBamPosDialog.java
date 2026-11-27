@@ -69,6 +69,8 @@ import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Interval;
 import be.uclouvain.ngs.highlander.datatype.Reference;
@@ -94,7 +96,7 @@ public class AskBamPosDialog extends JDialog {
 		setSize(new Dimension(width,height));
 		initUI();
 		try {
-			selectedPositions = Interval.fetchIntervals(mainFrame.getVariantTable().getSelectedVariantsId());
+			selectedPositions = Interval.fetchIntervals(mainFrame.getVariantTable().getSelectedVariantsIds());
 			for (Interval pos : selectedPositions){
 				text_intervals_intervals.append(((text_intervals_intervals.getText().length() > 0)?";":"")+pos.toString());	
 			}
@@ -260,7 +262,7 @@ public class AskBamPosDialog extends JDialog {
 	private void selectBAM(String option, AnalysisFull analysis){
 		if (option.equals(ALL_BAM)){
 			try{
-				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` FROM "+analysis.getFromPossibleValues()+" WHERE `field` = 'sample'")) {
+				try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, "SELECT `value` "+Table.from(Suffix._possible_values, analysis)+" WHERE `"+Field.field+"` = '"+Field.sample+"'")) {
 					Set<String> set = new TreeSet<String>();
 					while (res.next()){
 						set.add(res.getString(1));
@@ -275,8 +277,8 @@ public class AskBamPosDialog extends JDialog {
 			if (listname != null){
 				try{
 					try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-							"SELECT `value` FROM "+analysis.getFromPossibleValues()+" " +
-									"WHERE `field` = 'sample' AND `value` IN ("+HighlanderDatabase.makeSqlList(Highlander.getLoggedUser().loadValues(Field.sample, listname), String.class)+")")){
+							"SELECT `value` "+Table.from(Suffix._possible_values, analysis)+" " +
+									"WHERE `"+Field.field+"` = 'sample' AND `value` IN ("+HighlanderDatabase.makeSqlList(Highlander.getLoggedUser().loadValues(Field.sample, listname), String.class)+")")){
 						Set<String> set = new TreeSet<String>();
 						while (res.next()){
 							set.add(res.getString(1));

@@ -32,25 +32,28 @@ package be.uclouvain.ngs.highlander.datatype.filter;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.UI.toolbar.FilteringPanel;
+import be.uclouvain.ngs.highlander.database.Field;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 
 public class ListOfVariants extends MagicFilter {
 
-	private Set<Integer> ids;
+	private Set<VariantIds> ids;
 
-	public ListOfVariants(Collection<Integer> ids){
-		this.ids = new TreeSet<Integer>(ids);
+	public ListOfVariants(Collection<VariantIds> ids){
+		this.ids = new HashSet<VariantIds>(ids);
 	}
 
 	@Override
@@ -131,18 +134,21 @@ public class ListOfVariants extends MagicFilter {
 	}
 
 	@Override
-	public Map<Integer,String> getResultIds(Set<String> autoSamples) throws Exception {	
-		Map<Integer,String> results = new HashMap<Integer, String>();
+	public Set<VariantIds> getResultIds(Set<String> autoSamples) throws Exception {	
+		Set<VariantIds> results = new HashSet<>();
 		if (!ids.isEmpty()){
-			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-					"SELECT variant_sample_id, chr, pos, length, reference, alternative "
-					+ "FROM " + Highlander.getCurrentAnalysis().getFromSampleAnnotations() 
-					+ "WHERE variant_sample_id IN (" + HighlanderDatabase.makeSqlList(ids, Integer.class) + ")"
-					, true)) {
+			try (Results res = Highlander.getDB().select(Schema.HIGHLANDER,
+					Table.selectFrom(Stream.of(Field.variant_gene_project_id, Field.variant_gene_id, Field.variant_project_id, Field.variant_id, Field.gene_id, Field.project_id), Highlander.getCurrentAnalysis())
+					+ "WHERE " + HighlanderDatabase.makeVariantIdsWhereClause(Highlander.getCurrentAnalysis(), false, ids), true)) {
 				while (res.next()){
-					int id = res.getInt("variant_sample_id");
-					String variant = res.getString("chr") + "-" + res.getInt("pos") + "-" + + res.getInt("length") + "-" + res.getString("reference") + "-" + res.getString("alternative");
-					results.put(id, variant);
+					results.add(new VariantIds(
+							res.getLong(Field.variant_gene_project_id.getName(), -1),
+							res.getLong(Field.variant_gene_id.getName()),
+							res.getLong(Field.variant_project_id.getName()),
+							res.getLong(Field.variant_id.getName()),
+							res.getInt(Field.gene_id.getName()),
+							res.getInt(Field.project_id.getName())
+							));
 				}
 			}
 		}

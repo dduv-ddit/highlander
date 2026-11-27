@@ -91,7 +91,6 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
 import javax.swing.ScrollPaneConstants;
-import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 import javax.swing.border.EtchedBorder;
@@ -127,17 +126,16 @@ import be.uclouvain.ngs.highlander.UI.misc.ToolbarScrollablePanel;
 import be.uclouvain.ngs.highlander.UI.misc.WaitingPanel;
 import be.uclouvain.ngs.highlander.UI.table.VariantsTable.VariantsTableModel;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.database.Field.Annotation;
-import be.uclouvain.ngs.highlander.database.Field.JSon;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.VariantResults;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Gene;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
-import be.uclouvain.ngs.highlander.datatype.SNPEffect.Zygosity;
 import be.uclouvain.ngs.highlander.datatype.Variant;
+import be.uclouvain.ngs.highlander.datatype.Variant.VariantType;
+import be.uclouvain.ngs.highlander.datatype.Variant.Zygosity;
 import be.uclouvain.ngs.highlander.datatype.filter.CustomFilter;
 import be.uclouvain.ngs.highlander.datatype.filter.ListOfVariants;
 import cern.jet.stat.Probability;
@@ -395,30 +393,28 @@ public class BurdenTest extends JFrame {
 			AnalysisFull analysis = Highlander.getCurrentAnalysis();
 
 			waitingPanel.setProgressString("Submitting your query",true);
-			Map<String, Map<Integer,Map<Zygosity,Set<Integer>>>> variantPosAndIds = new HashMap<String, Map<Integer,Map<Zygosity,Set<Integer>>>>();
+			Map<String, Map<Integer,Map<Zygosity,Set<VariantIds>>>> variantPosAndIds = new HashMap<String, Map<Integer,Map<Zygosity,Set<VariantIds>>>>();
 			List<Field> neededFields = new ArrayList<Field>();
-			neededFields.add(Field.variant_sample_id);
 			neededFields.add(Field.pos);
 			neededFields.add(Field.gene_symbol);
 			neededFields.add(Field.chr);
 			neededFields.add(Field.gene_ensembl);
-			neededFields.add(Field.transcript_ensembl);
-			neededFields.add(Field.transcript_refseq_mrna);
+			neededFields.add(Field.feature_id);
+			neededFields.add(Field.mane_select);
 			neededFields.add(Field.biotype);
 			neededFields.add(Field.zygosity);
 
 			VariantResults variantResults = filter.retreiveData(neededFields, filter.getAllSamples(), "Retrieving involved genes");
-			int i_gene_symbol=-1, i_chr=-1, i_gene_ensembl=-1, i_transcript_ensembl=-1, i_transcript_refseq_mrna=-1, i_pos=-1, i_zygosity=-1, i_id=-1, i_biotype=-1;
+			int i_gene_symbol=-1, i_chr=-1, i_gene_ensembl=-1, i_transcript_ensembl=-1, i_transcript_refseq_mrna=-1, i_pos=-1, i_zygosity=-1, i_biotype=-1;
 			for (int i=0 ; i < variantResults.headers.length ; i++){
-				if (variantResults.headers[i].getName().equalsIgnoreCase("variant_sample_id")) i_id = i;
-				else if (variantResults.headers[i].getName().equalsIgnoreCase("pos")) i_pos = i;
-				else if (variantResults.headers[i].getName().equalsIgnoreCase("gene_symbol")) i_gene_symbol = i;
-				else if (variantResults.headers[i].getName().equalsIgnoreCase("chr")) i_chr = i;
-				else if (variantResults.headers[i].getName().equalsIgnoreCase("gene_ensembl")) i_gene_ensembl = i;
-				else if (variantResults.headers[i].getName().equalsIgnoreCase("transcript_ensembl")) i_transcript_ensembl = i;
-				else if (variantResults.headers[i].getName().equalsIgnoreCase("transcript_refseq_mrna")) i_transcript_refseq_mrna = i;
-				else if (variantResults.headers[i].getName().equalsIgnoreCase("biotype")) i_biotype = i;
-				else if (variantResults.headers[i].getName().equalsIgnoreCase("zygosity")) i_zygosity = i;
+				if (variantResults.headers[i].getName().equalsIgnoreCase(Field.pos.getName())) i_pos = i;
+				else if (variantResults.headers[i].getName().equalsIgnoreCase(Field.gene_symbol.getName())) i_gene_symbol = i;
+				else if (variantResults.headers[i].getName().equalsIgnoreCase(Field.chr.getName())) i_chr = i;
+				else if (variantResults.headers[i].getName().equalsIgnoreCase(Field.gene_ensembl.getName())) i_gene_ensembl = i;
+				else if (variantResults.headers[i].getName().equalsIgnoreCase(Field.feature_id.getName())) i_transcript_ensembl = i;
+				else if (variantResults.headers[i].getName().equalsIgnoreCase(Field.mane_select.getName())) i_transcript_refseq_mrna = i;
+				else if (variantResults.headers[i].getName().equalsIgnoreCase(Field.biotype.getName())) i_biotype = i;
+				else if (variantResults.headers[i].getName().equalsIgnoreCase(Field.zygosity.getName())) i_zygosity = i;
 			}
 			for (int i=0 ; i < variantResults.data.length ; i++){
 				String geneSymbol = variantResults.data[i][i_gene_symbol] != null ? variantResults.data[i][i_gene_symbol].toString() : null;
@@ -435,16 +431,16 @@ public class BurdenTest extends JFrame {
 								(variantResults.data[i][i_transcript_refseq_mrna] != null ? variantResults.data[i][i_transcript_refseq_mrna].toString() : null),
 								(variantResults.data[i][i_biotype] != null ? variantResults.data[i][i_biotype].toString() : "?")
 								));
-						variantPosAndIds.put(geneSymbol, new TreeMap<Integer, Map<Zygosity,Set<Integer>>>());
+						variantPosAndIds.put(geneSymbol, new TreeMap<Integer, Map<Zygosity,Set<VariantIds>>>());
 					}
 					int pos = Integer.parseInt(variantResults.data[i][i_pos].toString());
 					if (!variantPosAndIds.get(geneSymbol).containsKey(pos)){
-						variantPosAndIds.get(geneSymbol).put(pos, new EnumMap<Zygosity,Set<Integer>>(Zygosity.class));
+						variantPosAndIds.get(geneSymbol).put(pos, new EnumMap<Zygosity,Set<VariantIds>>(Zygosity.class));
 						for (Zygosity zygosity : Zygosity.values()){
-							variantPosAndIds.get(geneSymbol).get(pos).put(zygosity, new HashSet<Integer>());
+							variantPosAndIds.get(geneSymbol).get(pos).put(zygosity, new HashSet<VariantIds>());
 						}
 					}
-					variantPosAndIds.get(geneSymbol).get(pos).get(Zygosity.valueOf(variantResults.data[i][i_zygosity].toString())).add(Integer.parseInt(variantResults.data[i][i_id].toString()));
+					variantPosAndIds.get(geneSymbol).get(pos).get(Zygosity.valueOf(variantResults.data[i][i_zygosity].toString())).add(variantResults.variantIds[i]);
 				}
 			}
 			waitingPanel.setProgressString("Retreiving number of sample involved in your query",true);
@@ -455,7 +451,7 @@ public class BurdenTest extends JFrame {
 			extAvailableColumns = new HashSet<String>();
 			try (Results res = Highlander.getDB().select(sourceSchema, "SHOW COLUMNS FROM chromosome_1")) {
 				while (res.next()){
-					extAvailableColumns.add(Highlander.getDB().getDescribeColumnName(sourceSchema, res));
+					extAvailableColumns.add(Highlander.getDB().getDescribeColumnName(res));
 				}
 			}
 
@@ -470,9 +466,10 @@ public class BurdenTest extends JFrame {
 			displayedColumns.add(0, Field.reference);
 			displayedColumns.add(0, Field.pos);
 			displayedColumns.add(0, Field.chr);
-			displayedColumns.add(0, new Field("total_an", sourceSchema, analysis.toString(), "int(5)", JSon.INFO, "Total number of alleles in all called genotypes", Annotation.HIGHLANDER, "", "Highlander/"+source, Integer.MAX_VALUE, null, 100, SwingConstants.CENTER));
-			displayedColumns.add(0, new Field("total_ac", sourceSchema, analysis.toString(), "int(5)", JSon.INFO, "Allele count in all called genotypes", Annotation.HIGHLANDER, "", "Highlander/"+source, Integer.MAX_VALUE, null, 100, SwingConstants.CENTER));
-			displayedColumns.add(0, new Field("source", sourceSchema, analysis.toString(), "enum('HIGHLANDER','"+source+"')", JSon.INFO, "Database from which the variant is related", Annotation.HIGHLANDER, "", "Highlander/"+source, Integer.MAX_VALUE, null, 100, SwingConstants.CENTER));
+			//TODO BURDEN changer analysis.toString() en Suffix
+			//displayedColumns.add(0, new Field("total_an", sourceSchema, analysis.toString(), "int(5)", true, false, false, JSon.INFO, "Total number of alleles in all called genotypes", Annotation.HIGHLANDER, "", "Highlander/"+source, Integer.MAX_VALUE, null, 100, SwingConstants.CENTER));
+			//displayedColumns.add(0, new Field("total_ac", sourceSchema, analysis.toString(), "int(5)", true, false, false, JSon.INFO, "Allele count in all called genotypes", Annotation.HIGHLANDER, "", "Highlander/"+source, Integer.MAX_VALUE, null, 100, SwingConstants.CENTER));
+			//displayedColumns.add(0, new Field("source", sourceSchema, analysis.toString(), "enum('HIGHLANDER','"+source+"')", true, false, false, JSon.INFO, "Database from which the variant is related", Annotation.HIGHLANDER, "", "Highlander/"+source, Integer.MAX_VALUE, null, 100, SwingConstants.CENTER));
 
 			for (final String geneSymbol : genes.keySet()){
 				createGeneTab(geneSymbol, variantPosAndIds);
@@ -502,7 +499,7 @@ public class BurdenTest extends JFrame {
 		});
 	}
 
-	private void createGeneTab(final String geneSymbol, Map<String, Map<Integer,Map<Zygosity,Set<Integer>>>> variantPosAndIds) throws Exception {
+	private void createGeneTab(final String geneSymbol, Map<String, Map<Integer,Map<Zygosity,Set<VariantIds>>>> variantPosAndIds) throws Exception {
 		final Gene gene = genes.get(geneSymbol);
 		Field[] headers = displayedColumns.toArray(new Field[0]);
 
@@ -666,10 +663,10 @@ public class BurdenTest extends JFrame {
 		geneData.setExonDataFromRefSeq();
 		 */
 		gene.setExonDataFromEnsembl();
-		for (Entry<Integer, Map<Zygosity,Set<Integer>>> e : variantPosAndIds.get(geneSymbol).entrySet()){
+		for (Entry<Integer, Map<Zygosity,Set<VariantIds>>> e : variantPosAndIds.get(geneSymbol).entrySet()){
 			if (gene.isExonic(e.getKey(), true)){
 				for (Zygosity zigosity : e.getValue().keySet()){
-					for (int id : e.getValue().get(zigosity)){
+					for (VariantIds id : e.getValue().get(zigosity)){
 						gene.addVariantId(id, zigosity);
 					}
 				}
@@ -743,7 +740,7 @@ public class BurdenTest extends JFrame {
 				if (!hlVariants.get(geneSymbol).containsKey(var)){
 					hlVariants.get(geneSymbol).put(var, 0);
 				}
-				int allNum = (gene.getVariantsIds(Zygosity.Heterozygous).contains(variantResults.id[r])) ? 1 : 2;
+				int allNum = (gene.getVariantsIds(Zygosity.Heterozygous).contains(variantResults.variantIds[r])) ? 1 : 2;
 				hlVariants.get(geneSymbol).put(var, hlVariants.get(geneSymbol).get(var)+allNum);
 				row++;
 			}

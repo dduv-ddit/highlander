@@ -22,11 +22,11 @@
  *****************************************************************************************/
 
 package be.uclouvain.ngs.highlander.administration.dbpatcher;
-
+/*
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
-
+*/
 /**
  * @author Raphael Helaers
  */
@@ -39,7 +39,7 @@ public class Version_17_12 extends Version {
 
 	@Override
 	protected void makeUpdate() throws Exception {
-		
+		/* Not compatible with version 18 new methods
 		toConsole("---[ Add new fields ]---");
 		for (Analysis analysis : AnalysisFull.getAvailableAnalyses()){
 			updateAndPrint(Schema.HIGHLANDER, "ALTER TABLE "+analysis.getFromSampleAnnotations()+" ADD COLUMN `symmetric_odds_ratio` DOUBLE DEFAULT NULL AFTER `mapping_quality`");
@@ -53,6 +53,7 @@ public class Version_17_12 extends Version {
 		updateAndPrint(Schema.HIGHLANDER, "UPDATE `fields` SET `ordering`='3' WHERE `field`='snpeff_impact'");
 		updateAndPrint(Schema.HIGHLANDER, "UPDATE `fields` SET `description`='Most damaging effect of this variant predicted by SnpEff.' WHERE `field`='snpeff_effect'");
 		updateAndPrint(Schema.HIGHLANDER, "UPDATE `fields` SET `description`='Consensus between prediction of all available software.  The base score reflects the number software that predict the variant to be damaging:  Each of the following software having a DAMAGING prediction add +1: Mutation Taster, FATHMM, FATHMM-XF, Polyphen2 (HDIV), Provean, SIFT4G, Mutation Assessor, MCAP, LRT, Lists2, Deogen, ClinPred, BayesDel (with MaxMAF), PrimateAI and MetaSVM. Each of the following scores add +1 when above a certain threshold: CADD phred > 20, VEST > 0.5, REVEL > 0.5, MVP > 0.75 and MutPred > 0.75  So max 20 if all software agree.  If the variant could affect splicing, a +1 or +2 could be added to the base score, if ada and/or rf predictions are AFFECTING_SPLICING.  To this, value is added depending on certain variant impact (annotations from SnpEff): +200 if any prediction indicates that splicing is affected. +300 for SPLICE_SITE_ACCEPTOR, SPLICE_SITE_DONOR or if a variant combines a SPLICE_SITE_REGION and exonic effect. +400 for FRAME_SHIFT, STOP_GAINED, STOP_LOST, START_LOST or RARE_AMINO_ACID. +500 for high impact structural variants. So, filtering on consensus_prediction > 0 should yield variants potentially damaging. Choosing a higher value like consensus_prediction > 5 should yield variants probably damaging.' WHERE `field`='consensus_prediction'");
+	*/
 	}
 
 }

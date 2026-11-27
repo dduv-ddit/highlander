@@ -38,14 +38,13 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
-
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.time.format.DateTimeFormatter;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -60,18 +59,21 @@ import javax.swing.SwingConstants;
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Resources;
 import be.uclouvain.ngs.highlander.Resources.Img;
-import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.Resources.Palette;
+import be.uclouvain.ngs.highlander.Tools;
 import be.uclouvain.ngs.highlander.UI.table.VariantsTable;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.Field.Insilico;
 import be.uclouvain.ngs.highlander.database.Field.Mosaicism;
 import be.uclouvain.ngs.highlander.database.Field.Reporting;
 import be.uclouvain.ngs.highlander.database.Field.Segregation;
 import be.uclouvain.ngs.highlander.database.Field.Validation;
+import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
+import be.uclouvain.ngs.highlander.database.Table.Suffix;
+import be.uclouvain.ngs.highlander.database.VariantResults.VariantIds;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 
 /**
@@ -105,15 +107,11 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 	private JTextArea commentTextArea = new JTextArea();
 	private JTextArea historyTextArea = new JTextArea();
 
-	private Map<Integer, Integer> var_id_to_annotation_id = new HashMap<Integer,Integer>();
-	private Map<Integer, Integer> var_id_to_num_evaluation_id = new HashMap<Integer,Integer>();
+	List<VariantIds> variantIdsList;
 
-	public DetailsBoxEvaluationAnnotations(List<Integer> variantIds, DetailsPanel mainPanel, VariantsTable table){
-		for (int id : variantIds){
-			var_id_to_annotation_id.put(id, -1);
-			var_id_to_num_evaluation_id.put(id, -1);
-		}
-		this.variantSampleId = variantIds.get(0);
+	public DetailsBoxEvaluationAnnotations(List<VariantIds> variantIdsList, DetailsPanel mainPanel, VariantsTable table){
+		this.variantIdsList = variantIdsList;
+		this.variantIds = variantIdsList.get(0);
 		this.mainPanel = mainPanel;
 		this.table = table;
 		boolean visible = mainPanel.isBoxVisible(getTitle());
@@ -146,7 +144,6 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 			statusEvaluation.setToolTipText("Type I: Benign - Polymorphism");
 			userEvaluation.setText("("+user+" - "+date+")");			
 			if (newEvaluation){
-				for (int id : var_id_to_annotation_id.keySet()) table.updateAnnotation(id, Field.evaluation, 1);
 				historyTextArea.append("\nEvaluation set to type I ("+Highlander.getLoggedUser().getUsername()+" - "+df.format(System.currentTimeMillis())+")");
 			}
 		}else if (val != null && val.equals("2")){
@@ -154,7 +151,6 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 			statusEvaluation.setToolTipText("Type II: Variant Likely Benign");
 			userEvaluation.setText("("+user+" - "+date+")");
 			if (newEvaluation){		
-				for (int id : var_id_to_annotation_id.keySet()) table.updateAnnotation(id, Field.evaluation, 2);
 				historyTextArea.append("\nEvaluation set to type II ("+Highlander.getLoggedUser().getUsername()+" - "+df.format(System.currentTimeMillis())+")");
 			}
 		}else if (val != null && val.equals("3")){
@@ -162,7 +158,6 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 			statusEvaluation.setToolTipText("Type III: Variant of Unknown Significance");
 			userEvaluation.setText("("+user+" - "+date+")");			
 			if (newEvaluation){
-				for (int id : var_id_to_annotation_id.keySet()) table.updateAnnotation(id, Field.evaluation, 3);
 				historyTextArea.append("\nEvaluation set to type III ("+Highlander.getLoggedUser().getUsername()+" - "+df.format(System.currentTimeMillis())+")");
 			}
 		}else if (val != null && val.equals("4")){
@@ -170,7 +165,6 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 			statusEvaluation.setToolTipText("Type IV: Variant Likely Pathogenic");
 			userEvaluation.setText("("+user+" - "+date+")");			
 			if (newEvaluation){
-				for (int id : var_id_to_annotation_id.keySet()) table.updateAnnotation(id, Field.evaluation, 4);
 				historyTextArea.append("\nEvaluation set to type IV ("+Highlander.getLoggedUser().getUsername()+" - "+df.format(System.currentTimeMillis())+")");
 			}
 		}else if (val != null && val.equals("5")){
@@ -178,7 +172,6 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 			statusEvaluation.setToolTipText("Type V: Pathogenic Mutation");
 			userEvaluation.setText("("+user+" - "+date+")");			
 			if (newEvaluation){
-				for (int id : var_id_to_annotation_id.keySet()) table.updateAnnotation(id, Field.evaluation, 5);
 				historyTextArea.append("\nEvaluation set to type V ("+Highlander.getLoggedUser().getUsername()+" - "+df.format(System.currentTimeMillis())+")");
 			}
 		}else{
@@ -186,7 +179,6 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 			statusEvaluation.setToolTipText("The variant has not been evaluated");
 			userEvaluation.setText("");			
 			if (newEvaluation){
-				for (int id : var_id_to_annotation_id.keySet()) table.updateAnnotation(id, Field.evaluation, 0);
 				historyTextArea.append("\nEvaluation set to not evaluated ("+Highlander.getLoggedUser().getUsername()+" - "+df.format(System.currentTimeMillis())+")");
 			}
 		}
@@ -349,100 +341,69 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 
 	private void updateDatabaseVariant(Field field, Object value, String historyAddUp) throws Exception {
 		AnalysisFull analysis = Highlander.getCurrentAnalysis();
-		for (int var_id : var_id_to_annotation_id.keySet()){
-			if (var_id_to_annotation_id.get(var_id) < 0){
-				int project_id = -1;
-				String chr = "";
-				int pos = 0;
-				int length = 0;
-				String reference = "";
-				String alternative = "";
-				String gene_symbol = "";
-				try (Results res = DB.select(Schema.HIGHLANDER, 
-						"SELECT chr, pos, length, reference, alternative, gene_symbol, project_id, id "
-						+ "FROM " + analysis.getFromSampleAnnotations() 
-						+ analysis.getJoinUserAnnotationsNumEvaluations()
-						+ "WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" = " + var_id)){
-					if (res.next()){
-						chr = res.getString("chr");
-						pos = res.getInt("pos");
-						length = res.getInt("length");
-						reference = res.getString("reference");
-						alternative = res.getString("alternative");
-						gene_symbol = res.getString("gene_symbol");
-						project_id = res.getInt("project_id");
-						if (res.getObject("id") != null) {
-							var_id_to_num_evaluation_id.put(var_id, res.getInt("id"));
-						}
-					}
-				}
-				int annotation_id = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-						"INSERT INTO " + analysis.getFromUserAnnotationsEvaluations()
-								+ "(`chr`, `pos`, `length`, `reference`, `alternative`, `gene_symbol`, `project_id`, `evaluation_comments`, `history`) " +
-								"VALUES ('"+chr+"', "+pos+", "+length+", '"+reference+"','"+alternative+"', '"+gene_symbol+"', "+project_id+", '', '')");
-				var_id_to_annotation_id.put(var_id, annotation_id);
-
-				if (var_id_to_num_evaluation_id.get(var_id) < 0){
-					int num_evaluation_id = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER, 
-							"INSERT INTO " + analysis.getFromUserAnnotationsNumEvaluations()
-									+ "(`chr`, `pos`, `length`, `reference`, `alternative`, `gene_symbol`, `num_evaluated_as_type_1`, `num_evaluated_as_type_2`, `num_evaluated_as_type_3`, `num_evaluated_as_type_4`, `num_evaluated_as_type_5`) " +
-									"VALUES ('"+chr+"', "+pos+", "+length+", '"+reference+"','"+alternative+"', '"+gene_symbol+"', 0, 0, 0, 0, 0)");
-					var_id_to_num_evaluation_id.put(var_id, num_evaluation_id);					
-				}
+		for (int i=0 ; i < variantIdsList.size() ; i++){
+			VariantIds ids = variantIdsList.get(i);
+			if (ids.variant_gene_project_id() <= 0){
+				long variant_gene_project_id = Highlander.getDB().insertAndGetAutoId(Schema.HIGHLANDER,
+						"INSERT IGNORE INTO " + Table.quoted(Suffix._variant_genes_samples, analysis)
+						+ "(`"+Field.project_id+"`, `"+Field.gene_id+"`, `"+Field.variant_id+"`, `"+Field.variant_gene_id+"`, `"+Field.variant_project_id+"`) " +
+						"VALUES ("+ids.project_id()+", "+ids.gene_id()+", "+ids.variant_id()+", "+ids.variant_gene_id()+", "+ids.variant_project_id()+")");
+				ids = new VariantIds(variant_gene_project_id, ids.variant_gene_id(), ids.variant_project_id(), ids.variant_id(), ids.gene_id(), ids.project_id());
+				variantIdsList.set(i, ids);
+				Highlander.getDB().insert(Schema.HIGHLANDER, 
+						"INSERT IGNORE INTO " + Table.quoted(Suffix._user_annotations_evaluations, analysis)
+						+ "(`variant_gene_project_id`, `evaluation_comments`, `history`) " +
+						"VALUES ('"+variant_gene_project_id+"', '', '')");
+				Highlander.getDB().insert(Schema.HIGHLANDER, 
+						"INSERT IGNORE INTO " + Table.quoted(Suffix._user_annotations_num_evaluations, analysis)
+						+ "(`variant_gene_id`, `num_evaluated_as_type_1`, `num_evaluated_as_type_2`, `num_evaluated_as_type_3`, `num_evaluated_as_type_4`, `num_evaluated_as_type_5`) " +
+						"VALUES ('"+ids.variant_gene_id()+"', 0, 0, 0, 0, 0)");
 			}
 		}
 		Highlander.getDB().update(Schema.HIGHLANDER, 
-				"UPDATE " + analysis.getFromUserAnnotationsEvaluations()
+				"UPDATE " + Table.quoted(Suffix._user_annotations_evaluations, analysis)
 						+ "SET "+field+" = "+(value != null ? "'"+Highlander.getDB().format(Schema.HIGHLANDER, value.toString())+"'" : "NULL") + ", "
 						+ field+"_username = '"+Highlander.getLoggedUser().getUsername()+"', "
 						+ field+"_date = NOW(), "
 						+ "history = CONCAT(history,'"+historyAddUp+"') "
-						+ "WHERE id IN (" + HighlanderDatabase.makeSqlList(new HashSet<Integer>(var_id_to_annotation_id.values()), Integer.class) + ")");
+						+ "WHERE "+Field.variant_gene_project_id.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(new HashSet<Long>(variantIdsList.stream().map(VariantIds::variant_gene_project_id).collect(Collectors.toList())), Long.class) + ")");
 		if (field.equals(Field.evaluation)) {
-			for (int id : var_id_to_num_evaluation_id.keySet()) {
+			for (VariantIds ids : variantIdsList) {
 				try(Results res = Highlander.getDB().select(Schema.HIGHLANDER, 
-						"SELECT `chr`, `pos`, `length`, `reference`, `alternative`, `gene_symbol`, "
-								+ "SUM(IF(`evaluation` = 1, 1, 0)) as `"+Field.num_evaluated_as_type_1+"`, "
-								+ "SUM(IF(`evaluation` = 2, 1, 0)) as `"+Field.num_evaluated_as_type_2+"`, "
-								+ "SUM(IF(`evaluation` = 3, 1, 0)) as `"+Field.num_evaluated_as_type_3+"`, "
-								+ "SUM(IF(`evaluation` = 4, 1, 0)) as `"+Field.num_evaluated_as_type_4+"`, "
-								+ "SUM(IF(`evaluation` = 5, 1, 0)) as `"+Field.num_evaluated_as_type_5+"` "
-								+ "FROM " + analysis.getFromUserAnnotationsEvaluations()
-								+ "JOIN ("
-								+ "SELECT `chr`, `pos`, `length`, `reference`, `alternative`, `gene_symbol` "
-								+ "FROM " + analysis.getFromUserAnnotationsEvaluations()
-								+ "WHERE id = " + var_id_to_annotation_id.get(id)
-								+ ") as tmp USING (`chr`, `pos`, `reference`, `length`, `alternative`, `gene_symbol`) "
-								+ "GROUP BY `chr`, `pos`, `reference`, `length`, `alternative`, `gene_symbol`"
+						"SELECT "
+								+ "SUM(IF(`"+Field.evaluation+"` = 1, 1, 0)) as `"+Field.num_evaluated_as_type_1+"`, "
+								+ "SUM(IF(`"+Field.evaluation+"` = 2, 1, 0)) as `"+Field.num_evaluated_as_type_2+"`, "
+								+ "SUM(IF(`"+Field.evaluation+"` = 3, 1, 0)) as `"+Field.num_evaluated_as_type_3+"`, "
+								+ "SUM(IF(`"+Field.evaluation+"` = 4, 1, 0)) as `"+Field.num_evaluated_as_type_4+"`, "
+								+ "SUM(IF(`"+Field.evaluation+"` = 5, 1, 0)) as `"+Field.num_evaluated_as_type_5+"` "
+								+ Table.from(Suffix._user_annotations_evaluations, analysis)
+								+ Table.join(Suffix._variant_genes_samples, analysis)
+								+ "WHERE "+Field.variant_gene_id.getQueryWhereName(analysis, false)+" = " + ids.variant_gene_id() + " "
+								+ "GROUP BY `"+Field.variant_gene_id+"`"
 						)){
 					if (res.next()) {
 						Highlander.getDB().update(Schema.HIGHLANDER, 
-								"UPDATE " + analysis.getFromUserAnnotationsNumEvaluations()
+								"UPDATE " + Table.quoted(Suffix._user_annotations_num_evaluations, analysis)
 										+ "SET `"+Field.num_evaluated_as_type_1+"` = " + res.getInt(Field.num_evaluated_as_type_1.toString()) + ", "
 										+ "`"+Field.num_evaluated_as_type_2+"` = " + res.getInt(Field.num_evaluated_as_type_2.toString()) + ", "
 										+ "`"+Field.num_evaluated_as_type_3+"` = " + res.getInt(Field.num_evaluated_as_type_3.toString()) + ", "
 										+ "`"+Field.num_evaluated_as_type_4+"` = " + res.getInt(Field.num_evaluated_as_type_4.toString()) + ", "
 										+ "`"+Field.num_evaluated_as_type_5+"` = " + res.getInt(Field.num_evaluated_as_type_5.toString()) + " "
-										+ "WHERE id = " + var_id_to_num_evaluation_id.get(id));
-						table.updateAnnotation(res.getString("chr"), res.getInt("pos"), res.getInt("length"), res.getString("reference"), 
-								res.getString("alternative"), res.getString("gene_symbol"), Field.num_evaluated_as_type_1, res.getInt(Field.num_evaluated_as_type_1.toString()));
-						table.updateAnnotation(res.getString("chr"), res.getInt("pos"), res.getInt("length"), res.getString("reference"), 
-								res.getString("alternative"), res.getString("gene_symbol"), Field.num_evaluated_as_type_2, res.getInt(Field.num_evaluated_as_type_2.toString()));
-						table.updateAnnotation(res.getString("chr"), res.getInt("pos"), res.getInt("length"), res.getString("reference"), 
-								res.getString("alternative"), res.getString("gene_symbol"), Field.num_evaluated_as_type_3, res.getInt(Field.num_evaluated_as_type_3.toString()));
-						table.updateAnnotation(res.getString("chr"), res.getInt("pos"), res.getInt("length"), res.getString("reference"), 
-								res.getString("alternative"), res.getString("gene_symbol"), Field.num_evaluated_as_type_4, res.getInt(Field.num_evaluated_as_type_4.toString()));
-						table.updateAnnotation(res.getString("chr"), res.getInt("pos"), res.getInt("length"), res.getString("reference"), 
-								res.getString("alternative"), res.getString("gene_symbol"), Field.num_evaluated_as_type_5, res.getInt(Field.num_evaluated_as_type_5.toString()));
+										+ "WHERE "+Field.variant_gene_id.getQueryWhereName(analysis, false)+" = " + ids.variant_gene_id());
+						table.updateAnnotation(VariantIds::variant_gene_id, ids.variant_gene_id(), Field.num_evaluated_as_type_1, res.getInt(Field.num_evaluated_as_type_1.toString()));
+						table.updateAnnotation(VariantIds::variant_gene_id, ids.variant_gene_id(), Field.num_evaluated_as_type_2, res.getInt(Field.num_evaluated_as_type_2.toString()));
+						table.updateAnnotation(VariantIds::variant_gene_id, ids.variant_gene_id(), Field.num_evaluated_as_type_3, res.getInt(Field.num_evaluated_as_type_3.toString()));
+						table.updateAnnotation(VariantIds::variant_gene_id, ids.variant_gene_id(), Field.num_evaluated_as_type_4, res.getInt(Field.num_evaluated_as_type_4.toString()));
+						table.updateAnnotation(VariantIds::variant_gene_id, ids.variant_gene_id(), Field.num_evaluated_as_type_5, res.getInt(Field.num_evaluated_as_type_5.toString()));
 					}
 				}
 			}			
 		}
-		for (int id : var_id_to_annotation_id.keySet()) {
-			table.updateAnnotation(id, field, value);
-			table.updateAnnotation(id, Field.getField(field.getName()+"_username"), Highlander.getLoggedUser().getUsername());
-			table.updateAnnotation(id, Field.getField(field.getName()+"_date"), df.format(System.currentTimeMillis()));
-			table.updateAnnotation(id, Field.history, historyTextArea.getText());
+		for (VariantIds ids : variantIdsList) {
+			table.updateAnnotation(VariantIds::variant_gene_id, ids.variant_gene_id(), VariantIds::variant_project_id, ids.variant_project_id(), field, value, ids.variant_gene_project_id());
+			table.updateAnnotation(VariantIds::variant_gene_id, ids.variant_gene_id(), VariantIds::variant_project_id, ids.variant_project_id(), Field.getField(field.getName()+"_username"), Highlander.getLoggedUser().getUsername(), ids.variant_gene_project_id());
+			table.updateAnnotation(VariantIds::variant_gene_id, ids.variant_gene_id(), VariantIds::variant_project_id, ids.variant_project_id(), Field.getField(field.getName()+"_date"), df.format(System.currentTimeMillis()), ids.variant_gene_project_id());
+			table.updateAnnotation(VariantIds::variant_gene_id, ids.variant_gene_id(), VariantIds::variant_project_id, ids.variant_project_id(), Field.history, historyTextArea.getText(), ids.variant_gene_project_id());
 		}
 	}
 
@@ -478,54 +439,49 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 			int val_num_evaluated_as_type_4 = 0;
 			int val_num_evaluated_as_type_5 = 0;
 			try (Results res = DB.select(Schema.HIGHLANDER, 
-					"SELECT "
-							+ analysis.getFromUserAnnotationsEvaluations().trim()+".`id` as annot_id, "
-							+ analysis.getFromUserAnnotationsNumEvaluations().trim()+".`id` as num_eval_id, "
-							+ Field.variant_sample_id.getQuerySelectName(analysis, false)+", "
-							+ Field.evaluation.getQuerySelectName(analysis, false)+", "+Field.evaluation_username.getQuerySelectName(analysis, false)+", "+Field.evaluation_date.getQuerySelectName(analysis, false)+", "
-							+ Field.check_insilico.getQuerySelectName(analysis, false)+", "+Field.check_insilico_username.getQuerySelectName(analysis, false)+", "+Field.check_insilico_date.getQuerySelectName(analysis, false)+", "
-							+ Field.reporting.getQuerySelectName(analysis, false)+", "+Field.reporting_username.getQuerySelectName(analysis, false)+", "+Field.reporting_date.getQuerySelectName(analysis, false)+", "
-							+ Field.check_validated_variant.getQuerySelectName(analysis, false)+", "+Field.check_validated_variant_username.getQuerySelectName(analysis, false)+", "+Field.check_validated_variant_date.getQuerySelectName(analysis, false)+", "
-							+ Field.check_somatic_variant.getQuerySelectName(analysis, false)+", "+Field.check_somatic_variant_username.getQuerySelectName(analysis, false)+", "+Field.check_somatic_variant_date.getQuerySelectName(analysis, false)+", "
-							+ Field.check_segregation.getQuerySelectName(analysis, false)+", "+Field.check_segregation_username.getQuerySelectName(analysis, false)+", "+Field.check_segregation_date.getQuerySelectName(analysis, false)+", "
-							+ Field.evaluation_comments.getQuerySelectName(analysis, false)+", "+Field.evaluation_comments_username.getQuerySelectName(analysis, false)+", "+Field.evaluation_comments_date.getQuerySelectName(analysis, false)+", "
-							+ Field.history.getQuerySelectName(analysis, false)+", "
-							+ Field.num_evaluated_as_type_1.getQuerySelectName(analysis, false)+", "+Field.num_evaluated_as_type_2.getQuerySelectName(analysis, false)+", "+Field.num_evaluated_as_type_3.getQuerySelectName(analysis, false)+", "+Field.num_evaluated_as_type_4.getQuerySelectName(analysis, false)+", "+Field.num_evaluated_as_type_5.getQuerySelectName(analysis, false)
-							+	"FROM " + analysis.getFromSampleAnnotations()
-							+ analysis.getJoinUserAnnotationsEvaluations()
-							+ analysis.getJoinUserAnnotationsNumEvaluations()
-							+ "WHERE "+Field.variant_sample_id.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(var_id_to_annotation_id.keySet(), Integer.class) + ")")){
+					Table.selectFrom(Stream.of(
+							Field.variant_gene_project_id, Field.evaluation, Field.evaluation_username, Field.evaluation_date, 
+							Field.check_insilico, Field.check_insilico_username, Field.check_insilico_date, 
+							Field.reporting, Field.reporting_username, Field.reporting_date, 
+							Field.check_validated_variant, Field.check_validated_variant_username, Field.check_validated_variant_date, 
+							Field.check_somatic_variant, Field.check_somatic_variant_username, Field.check_somatic_variant_date, 
+							Field.check_segregation, Field.check_segregation_username, Field.check_segregation_date, 
+							Field.evaluation_comments, Field.evaluation_comments_username, Field.evaluation_comments_date, 
+							Field.history), analysis)
+							+ "WHERE "+Field.variant_gene_project_id.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(variantIdsList.stream().map(VariantIds::variant_gene_project_id).collect(Collectors.toList()), Long.class) + ")")){
 				while (res.next()){
-					int var_id = res.getInt(Field.variant_sample_id.getName());
-					if (res.getObject("annot_id") != null) {
-						var_id_to_annotation_id.put(var_id, res.getInt("annot_id"));
-						if (var_id == variantSampleId){
-							val_evaluation = res.getString(Field.evaluation.getName());
-							val_evaluation_username = res.getString(Field.evaluation_username.getName());
-							val_evaluation_date = res.getTimestamp(Field.evaluation_date.getName()).format(dtf);
-							val_check_insilico = Insilico.valueOf(res.getString(Field.check_insilico.getName()));
-							val_check_insilico_username = res.getString(Field.check_insilico_username.getName());
-							val_check_insilico_date = res.getTimestamp(Field.check_insilico_date.getName()).format(dtf);
-							val_reporting = Reporting.valueOf(res.getString(Field.reporting.getName()));
-							val_reporting_username = res.getString(Field.reporting_username.getName());
-							val_reporting_date = res.getTimestamp(Field.reporting_date.getName()).format(dtf);
-							val_check_validated_variant = Validation.valueOf(res.getString(Field.check_validated_variant.getName()));
-							val_check_validated_variant_username = res.getString(Field.check_validated_variant_username.getName());
-							val_check_validated_variant_date = res.getTimestamp(Field.check_validated_variant_date.getName()).format(dtf);
-							val_check_somatic_variant = Mosaicism.valueOf(res.getString(Field.check_somatic_variant.getName()));
-							val_check_somatic_variant_username = res.getString(Field.check_somatic_variant_username.getName());
-							val_check_somatic_variant_date = res.getTimestamp(Field.check_somatic_variant_date.getName()).format(dtf);
-							val_check_segregation = Segregation.valueOf(res.getString(Field.check_segregation.getName()));
-							val_check_segregation_username = res.getString(Field.check_segregation_username.getName());
-							val_check_segregation_date = res.getTimestamp(Field.check_segregation_date.getName()).format(dtf);
-							val_evaluation_comments = res.getString(Field.evaluation_comments.getName()).replace("|", "\n");
-							val_evaluation_comments_username = res.getString(Field.evaluation_comments_username.getName());
-							val_evaluation_comments_date = res.getTimestamp(Field.evaluation_comments_date.getName()).format(dtf);
-							val_history = res.getString(Field.history.getName()).replace('|', '\n');
-						}
+					if (variantIds.variant_gene_project_id() == res.getInt(Field.variant_gene_project_id.getName())){
+						val_evaluation = res.getString(Field.evaluation.getName());
+						val_evaluation_username = res.getString(Field.evaluation_username.getName());
+						val_evaluation_date = res.getTimestamp(Field.evaluation_date.getName()).format(dtf);
+						val_check_insilico = Insilico.valueOf(res.getString(Field.check_insilico.getName()));
+						val_check_insilico_username = res.getString(Field.check_insilico_username.getName());
+						val_check_insilico_date = res.getTimestamp(Field.check_insilico_date.getName()).format(dtf);
+						val_reporting = Reporting.valueOf(res.getString(Field.reporting.getName()));
+						val_reporting_username = res.getString(Field.reporting_username.getName());
+						val_reporting_date = res.getTimestamp(Field.reporting_date.getName()).format(dtf);
+						val_check_validated_variant = Validation.valueOf(res.getString(Field.check_validated_variant.getName()));
+						val_check_validated_variant_username = res.getString(Field.check_validated_variant_username.getName());
+						val_check_validated_variant_date = res.getTimestamp(Field.check_validated_variant_date.getName()).format(dtf);
+						val_check_somatic_variant = Mosaicism.valueOf(res.getString(Field.check_somatic_variant.getName()));
+						val_check_somatic_variant_username = res.getString(Field.check_somatic_variant_username.getName());
+						val_check_somatic_variant_date = res.getTimestamp(Field.check_somatic_variant_date.getName()).format(dtf);
+						val_check_segregation = Segregation.valueOf(res.getString(Field.check_segregation.getName()));
+						val_check_segregation_username = res.getString(Field.check_segregation_username.getName());
+						val_check_segregation_date = res.getTimestamp(Field.check_segregation_date.getName()).format(dtf);
+						val_evaluation_comments = res.getString(Field.evaluation_comments.getName()).replace("|", "\n");
+						val_evaluation_comments_username = res.getString(Field.evaluation_comments_username.getName());
+						val_evaluation_comments_date = res.getTimestamp(Field.evaluation_comments_date.getName()).format(dtf);
+						val_history = res.getString(Field.history.getName()).replace('|', '\n');
 					}
-					if (res.getObject("num_eval_id") != null) {
-						var_id_to_num_evaluation_id.put(var_id, res.getInt("num_eval_id"));						
+				}
+			}
+			try (Results res = DB.select(Schema.HIGHLANDER, 
+					Table.selectFrom(Stream.of(
+							Field.variant_gene_id, Field.num_evaluated_as_type_1, Field.num_evaluated_as_type_2, Field.num_evaluated_as_type_3, Field.num_evaluated_as_type_4, Field.num_evaluated_as_type_5), analysis)
+					+ "WHERE "+Field.variant_gene_id.getQueryWhereName(analysis, false)+" IN (" + HighlanderDatabase.makeSqlList(variantIdsList.stream().map(VariantIds::variant_gene_id).collect(Collectors.toList()), Long.class) + ")")){
+				while (res.next()){
+					if (variantIds.variant_gene_id() == res.getInt(Field.variant_gene_id.getName())){
 						val_num_evaluated_as_type_1 = res.getInt(Field.num_evaluated_as_type_1.getName());
 						val_num_evaluated_as_type_2 = res.getInt(Field.num_evaluated_as_type_2.getName());
 						val_num_evaluated_as_type_3 = res.getInt(Field.num_evaluated_as_type_3.getName());
@@ -643,7 +599,7 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 				@Override
 				public void mouseClicked(MouseEvent e) {
 					try{
-						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, var_id_to_annotation_id.keySet())){
+						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, variantIdsList)){
 							statusEvaluationPopupMenu.show(e.getComponent(), e.getX(), e.getY());
 						}else{
 							JOptionPane.showMessageDialog(DetailsBoxEvaluationAnnotations.this, 
@@ -741,7 +697,7 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 				@Override
 				public void mouseClicked(MouseEvent e) {
 					try{
-						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, var_id_to_annotation_id.keySet())){
+						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, variantIdsList)){
 							statusInsilicoPopupMenu.show(e.getComponent(), e.getX(), e.getY());
 						}else{
 							JOptionPane.showMessageDialog(DetailsBoxEvaluationAnnotations.this, 
@@ -824,7 +780,7 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 				@Override
 				public void mouseClicked(MouseEvent e) {
 					try{
-						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, var_id_to_annotation_id.keySet())){
+						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, variantIdsList)){
 							statusReportingPopupMenu.show(e.getComponent(), e.getX(), e.getY());
 						}else{
 							JOptionPane.showMessageDialog(DetailsBoxEvaluationAnnotations.this, 
@@ -926,7 +882,7 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 				@Override
 				public void mouseClicked(MouseEvent e) {
 					try{
-						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, var_id_to_annotation_id.keySet())){
+						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, variantIdsList)){
 							statusValidatedPopupMenu.show(e.getComponent(), e.getX(), e.getY());
 						}else{
 							JOptionPane.showMessageDialog(DetailsBoxEvaluationAnnotations.this, 
@@ -1028,7 +984,7 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 				@Override
 				public void mouseClicked(MouseEvent e) {
 					try{
-						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, var_id_to_annotation_id.keySet())){
+						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, variantIdsList)){
 							statusSomaticPopupMenu.show(e.getComponent(), e.getX(), e.getY());
 						}else{
 							JOptionPane.showMessageDialog(DetailsBoxEvaluationAnnotations.this, 
@@ -1163,7 +1119,7 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 				@Override
 				public void mouseClicked(MouseEvent e) {
 					try{
-						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, var_id_to_annotation_id.keySet())){
+						if (Highlander.getLoggedUser().hasPermissionToModify(analysis, variantIdsList)){
 							statusSegregationPopupMenu.show(e.getComponent(), e.getX(), e.getY());
 						}else{
 							JOptionPane.showMessageDialog(DetailsBoxEvaluationAnnotations.this, 
@@ -1223,7 +1179,7 @@ public class DetailsBoxEvaluationAnnotations extends DetailsBox {
 				}
 			});
 			try{
-				if (!Highlander.getLoggedUser().hasPermissionToModify(analysis, var_id_to_annotation_id.keySet())){
+				if (!Highlander.getLoggedUser().hasPermissionToModify(analysis, variantIdsList)){
 					commentTextArea.setEditable(false);
 					submitCommentsButton.setEnabled(false);
 				}

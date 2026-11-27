@@ -248,7 +248,7 @@ public class WaitingPanel extends JPanel implements Runnable {
 		start(false);
 	}
 
-	//TODO ici changer le boolean par un thread passé en paramètre, tuer le thread si le bouton est utilisé
+	//TODO SHORTTERM - ici changer le boolean par un thread passé en paramètre, tuer le thread si le bouton est utilisé
 	public void start(boolean allowCancelHighlanderQuery){
 		cancelAsked = false;
 		cancelButton.setVisible(allowCancelHighlanderQuery);

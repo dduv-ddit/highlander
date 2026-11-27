@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
@@ -83,8 +84,9 @@ import be.uclouvain.ngs.highlander.database.Field.Tag;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
 import be.uclouvain.ngs.highlander.database.Results;
+import be.uclouvain.ngs.highlander.database.Table;
 import be.uclouvain.ngs.highlander.database.VariantResults;
-import be.uclouvain.ngs.highlander.datatype.Analysis;
+import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import ca.odell.glazedlists.EventList;
 import ca.odell.glazedlists.GlazedLists;
 import ca.odell.glazedlists.matchers.TextMatcherEditor;
@@ -339,7 +341,7 @@ public class VariantDistributionCharts extends JFrame {
 		}
 	}
 
-	public void fetchChartData(Analysis analysis, Field field) {
+	public void fetchChartData(AnalysisFull analysis, Field field) {
 		try{
 			SwingUtilities.invokeLater(new Runnable() {
 				@Override
@@ -350,11 +352,7 @@ public class VariantDistributionCharts extends JFrame {
 			});
 
 			List<Field> neededFields = new ArrayList<Field>();
-			neededFields.add(Field.chr);
-			neededFields.add(Field.pos);
-			neededFields.add(Field.length);
-			neededFields.add(Field.reference);
-			neededFields.add(Field.alternative);
+			neededFields.add(Field.variant_id);
 			neededFields.add(field);
 			VariantResults variantResults = filter.getFilter().retreiveData(neededFields, filter.getFilter().getAllSamples(), "Retrieving variants");
 			int i_field=-1;
@@ -362,7 +360,7 @@ public class VariantDistributionCharts extends JFrame {
 				if (variantResults.headers[i].getName().equalsIgnoreCase(field.getName())) i_field = i;
 			}
 
-			Set<String> variants = new HashSet<>();
+			Set<Long> variants = new HashSet<>();
 
 			if (field.hasTag(Tag.FORMAT_PERCENT_2) || field.hasTag(Tag.FORMAT_PERCENT_0)) {
 				data = new LinkedHashMap<>();
@@ -408,8 +406,8 @@ public class VariantDistributionCharts extends JFrame {
 						aggregate.put(key, 0);
 					}
 					data.put(key, data.get(key)+1);
-					if (!variants.contains(variantResults.variant[k])) {
-						variants.add(variantResults.variant[k]);
+					if (!variants.contains(variantResults.variantIds[k].variant_id())) {
+						variants.add(variantResults.variantIds[k].variant_id());
 						aggregate.put(key, aggregate.get(key)+1);
 					}
 				}
@@ -463,8 +461,8 @@ public class VariantDistributionCharts extends JFrame {
 						aggregate.put(key, 0);
 					}
 					data.put(key, data.get(key)+1);
-					if (!variants.contains(variantResults.variant[k])) {
-						variants.add(variantResults.variant[k]);
+					if (!variants.contains(variantResults.variantIds[k].variant_id())) {
+						variants.add(variantResults.variantIds[k].variant_id());
 						aggregate.put(key, aggregate.get(key)+1);
 					}
 				}
@@ -507,8 +505,8 @@ public class VariantDistributionCharts extends JFrame {
 						aggregate.put(key, 0);
 					}
 					data.put(key, data.get(key)+1);
-					if (!variants.contains(variantResults.variant[k])) {
-						variants.add(variantResults.variant[k]);
+					if (!variants.contains(variantResults.variantIds[k].variant_id())) {
+						variants.add(variantResults.variantIds[k].variant_id());
 						aggregate.put(key, aggregate.get(key)+1);
 					}
 				}
@@ -517,9 +515,8 @@ public class VariantDistributionCharts extends JFrame {
 				double max = 0.0;
 				try (Results res = DB.select(Schema.HIGHLANDER, 
 						"SELECT MIN(`"+field+"`), MAX(`"+field+"`) "
-								+ "FROM "+analysis.getFromSampleAnnotations()
-								+ analysis.getJoinProjects()
-								+ "WHERE sample IN ("+HighlanderDatabase.makeSqlList(filter.getFilter().getSamples(), String.class)+")"
+						+ Table.from(Stream.of(field, Field.sample), analysis)
+						+ "WHERE "+Field.sample+" IN ("+HighlanderDatabase.makeSqlList(filter.getFilter().getSamples(), String.class)+")"
 						)) {
 					if (res.next()){
 						min = res.getDouble(1);
@@ -560,8 +557,8 @@ public class VariantDistributionCharts extends JFrame {
 						aggregate.put(key, 0);
 					}
 					data.put(key, data.get(key)+1);
-					if (!variants.contains(variantResults.variant[k])) {
-						variants.add(variantResults.variant[k]);
+					if (!variants.contains(variantResults.variantIds[k].variant_id())) {
+						variants.add(variantResults.variantIds[k].variant_id());
 						aggregate.put(key, aggregate.get(key)+1);
 					}
 				}
@@ -570,9 +567,8 @@ public class VariantDistributionCharts extends JFrame {
 				int max = 0;
 				try (Results res = DB.select(Schema.HIGHLANDER, 
 						"SELECT MIN(`"+field+"`), MAX(`"+field+"`) "
-								+ "FROM "+analysis.getFromSampleAnnotations()
-								+ analysis.getJoinProjects()
-								+ "WHERE sample IN ("+HighlanderDatabase.makeSqlList(filter.getFilter().getSamples(), String.class)+")"
+						+ Table.from(Stream.of(field, Field.sample), analysis)
+						+ "WHERE "+Field.sample+" IN ("+HighlanderDatabase.makeSqlList(filter.getFilter().getSamples(), String.class)+")"
 						)) {
 					if (res.next()){
 						min = res.getInt(1);
@@ -613,8 +609,8 @@ public class VariantDistributionCharts extends JFrame {
 						aggregate.put(key, 0);
 					}
 					data.put(key, data.get(key)+1);
-					if (!variants.contains(variantResults.variant[k])) {
-						variants.add(variantResults.variant[k]);
+					if (!variants.contains(variantResults.variantIds[k].variant_id())) {
+						variants.add(variantResults.variantIds[k].variant_id());
 						aggregate.put(key, aggregate.get(key)+1);
 					}
 				}
@@ -623,9 +619,8 @@ public class VariantDistributionCharts extends JFrame {
 				long max = 0;
 				try (Results res = DB.select(Schema.HIGHLANDER, 
 						"SELECT MIN(`"+field+"`), MAX(`"+field+"`) "
-								+ "FROM "+analysis.getFromSampleAnnotations()
-								+ analysis.getJoinProjects()
-								+ "WHERE sample IN ("+HighlanderDatabase.makeSqlList(filter.getFilter().getSamples(), String.class)+")"
+								+ Table.from(Stream.of(field, Field.sample), analysis)
+								+ "WHERE "+Field.sample+" IN ("+HighlanderDatabase.makeSqlList(filter.getFilter().getSamples(), String.class)+")"
 						)) {
 					if (res.next()){
 						min = res.getLong(1);
@@ -666,8 +661,8 @@ public class VariantDistributionCharts extends JFrame {
 						aggregate.put(key, 0);
 					}
 					data.put(key, data.get(key)+1);
-					if (!variants.contains(variantResults.variant[k])) {
-						variants.add(variantResults.variant[k]);
+					if (!variants.contains(variantResults.variantIds[k].variant_id())) {
+						variants.add(variantResults.variantIds[k].variant_id());
 						aggregate.put(key, aggregate.get(key)+1);
 					}
 				}
@@ -686,8 +681,8 @@ public class VariantDistributionCharts extends JFrame {
 						aggregate.put(key, 0);
 					}
 					data.put(key, data.get(key)+1);
-					if (!variants.contains(variantResults.variant[k])) {
-						variants.add(variantResults.variant[k]);
+					if (!variants.contains(variantResults.variantIds[k].variant_id())) {
+						variants.add(variantResults.variantIds[k].variant_id());
 						aggregate.put(key, aggregate.get(key)+1);
 					}
 				}
