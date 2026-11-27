@@ -30,7 +30,6 @@
 package be.uclouvain.ngs.highlander.datatype;
 
 import java.io.StringWriter;
-
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -40,11 +39,12 @@ import com.google.gson.JsonParser;
 
 import be.uclouvain.ngs.highlander.Highlander;
 import be.uclouvain.ngs.highlander.Tools;
+import be.uclouvain.ngs.highlander.database.DBUtils;
 import be.uclouvain.ngs.highlander.database.Field;
-import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
-import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.database.Field.StructuralVariantType;
+import be.uclouvain.ngs.highlander.database.HighlanderDatabase;
 import be.uclouvain.ngs.highlander.database.HighlanderDatabase.Schema;
+import be.uclouvain.ngs.highlander.database.Results;
 import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
 import net.sf.samtools.SAMFileHeader;
 import net.sf.samtools.SAMFileReader;
@@ -417,7 +417,7 @@ public class Variant implements Comparable<Variant> {
 	 * @return the variant with position in destination reference or null if the position doesn't exist in destination reference
 	 * @throws Exception
 	 */
-	public Variant liftOver(Reference from, Reference to) throws Exception {
+	public Variant liftOverOnline(Reference from, Reference to) throws Exception {
 		System.out.println("Submiting to rest.ensembl.org liftover of " + toString() + " from " + from + " to " + to);
 		String result = Tools.httpGet("https://rest.ensembl.org/map/"+from.getSpecies()+"/GRC"+from.getSpecies().charAt(0)+from.getGenomeVersion()+"/"+chr+":"+pos+".."+pos+"/GRC"+to.getSpecies().charAt(0)+to.getGenomeVersion()+"?content-type=application/json");
 		JsonObject json = new JsonParser().parse(result).getAsJsonObject();
@@ -430,6 +430,24 @@ public class Variant implements Comparable<Variant> {
 		}else {
 			return null;
 		}
+	}
+	
+	/**
+	 * 
+	 * @param from source reference
+	 * @param to	destination reference
+	 * @return the variant with position in destination reference or null if the position doesn't exist in destination reference
+	 * @throws Exception
+	 */
+	public Variant liftOver(Reference from, Reference to) throws Exception {
+		String[] mapped = DBUtils.liftOverPosition(from, to, chr, pos);
+		if (mapped == null) return null;
+		boolean reversed = mapped[2].equals("-1");
+		//Reverse strand: multi-base variants would need their start shifted, not supported (treated as unmappable)
+		if (reversed && (variantType != VariantType.SNV || ref == null || alt == null)) return null;
+		String newRef = reversed ? Tools.reverseComplement(ref) : ref;
+		String newAlt = reversed ? Tools.reverseComplement(alt) : alt;
+		return new Variant(mapped[0], Integer.parseInt(mapped[1]), length, newRef, newAlt, variantType);
 	}
 	
 	@Override

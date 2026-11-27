@@ -38,7 +38,6 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URL;
 import java.net.URLConnection;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -62,9 +61,9 @@ import be.uclouvain.ngs.highlander.datatype.Analysis;
 import be.uclouvain.ngs.highlander.datatype.AnalysisFull;
 import be.uclouvain.ngs.highlander.datatype.Gene;
 import be.uclouvain.ngs.highlander.datatype.Reference;
-import be.uclouvain.ngs.highlander.datatype.Variant;
 import be.uclouvain.ngs.highlander.datatype.SNPEffect.VariantType;
 import be.uclouvain.ngs.highlander.datatype.SNPEffect.Zygosity;
+import be.uclouvain.ngs.highlander.datatype.Variant;
 
 public class DBUtils {
 
@@ -445,6 +444,38 @@ public class DBUtils {
 		return sequence.subSequence(start-contigStart, end-contigStart+1).toString();
 	}
 
+	/**
+	 * Local liftover of a single position using the Ensembl assembly table (chromosome-to-chromosome mapping between assembly versions).
+	 * Both directions are tried, in the Ensembl database of 'to' then of 'from' (the most recent one contains the mapping to the previous assembly).
+	 * @return {chromosome, position, orientation (1 or -1)} in the destination assembly, or null if not mappable
+	 */
+	public static String[] liftOverPosition(Reference from, Reference to, String chr, int pos) throws Exception {
+		String fromVersion = "GRC" + from.getSpecies().charAt(0) + from.getGenomeVersion();
+		String toVersion = "GRC" + to.getSpecies().charAt(0) + to.getGenomeVersion();
+		for (Reference db : new Reference[] {to, from}) {
+			for (boolean fromIsAsm : new boolean[] {true, false}) {
+				String s = fromIsAsm ? "asm" : "cmp";
+				String d = fromIsAsm ? "cmp" : "asm";
+				String newPos = "IF(a.ori = 1, a."+d+"_start + ("+pos+" - a."+s+"_start), a."+d+"_end - ("+pos+" - a."+s+"_start))";
+				try (Results res = Highlander.getDB().select(db, Schema.ENSEMBL, 
+						"SELECT rd.`name` as chr, "+newPos+" as new_pos, a.ori "
+								+ "FROM assembly a "
+								+ "JOIN seq_region rs ON rs.seq_region_id = a."+s+"_seq_region_id "
+								+ "JOIN coord_system cs ON cs.coord_system_id = rs.coord_system_id "
+								+ "JOIN seq_region rd ON rd.seq_region_id = a."+d+"_seq_region_id "
+								+ "JOIN coord_system cd ON cd.coord_system_id = rd.coord_system_id "
+								+ "WHERE cs.`name` = 'chromosome' AND cs.version = '"+fromVersion+"' "
+								+ "AND cd.`name` = 'chromosome' AND cd.version = '"+toVersion+"' "
+								+ "AND rs.`name` = '"+chr+"' AND "+pos+" BETWEEN a."+s+"_start AND a."+s+"_end")) {
+					if (res.next()) return new String[] {res.getString("chr"), ""+res.getInt("new_pos"), ""+res.getInt("ori")};
+				}catch(Exception ex) {
+					//Mapping not available in this database, try the next possibility
+				}
+			}
+		}
+		return null;
+	}
+	
 	public static List<Variant> convertProteinToGenomic(Reference reference, String geneSymbol, int proteinPosition, String refAA, String altAA) throws Exception {
 		String ensemblGene = getEnsemblGene(reference, geneSymbol);
 		if (ensemblGene != null){
